@@ -406,6 +406,230 @@ function TreeBokehGlow() {
 }
 
 /**
+ * Procedural spiral red-and-white peppermint stripe texture for 3D Candy Canes.
+ */
+let sharedCandyCaneTex: THREE.CanvasTexture | null = null;
+function getCandyCaneTexture(): THREE.CanvasTexture {
+  if (sharedCandyCaneTex) return sharedCandyCaneTex;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#FFF9F5';
+    ctx.fillRect(0, 0, size, size);
+    ctx.strokeStyle = '#D91A32';
+    ctx.lineWidth = 22;
+    for (let offset = -size; offset < size * 2; offset += 48) {
+      ctx.beginPath();
+      ctx.moveTo(offset, 0);
+      ctx.lineTo(offset + size, size);
+      ctx.stroke();
+    }
+    // Delicate thin mint-crimson accent stripe
+    ctx.strokeStyle = '#1E7A48';
+    ctx.lineWidth = 4;
+    for (let offset = -size + 24; offset < size * 2; offset += 48) {
+      ctx.beginPath();
+      ctx.moveTo(offset, 0);
+      ctx.lineTo(offset + size, size);
+      ctx.stroke();
+    }
+  }
+  sharedCandyCaneTex = new THREE.CanvasTexture(canvas);
+  sharedCandyCaneTex.colorSpace = THREE.SRGBColorSpace;
+  sharedCandyCaneTex.wrapS = THREE.RepeatWrapping;
+  sharedCandyCaneTex.wrapT = THREE.RepeatWrapping;
+  sharedCandyCaneTex.repeat.set(6, 1);
+  sharedCandyCaneTex.needsUpdate = true;
+  return sharedCandyCaneTex;
+}
+
+let sharedCandyCaneGeo: THREE.TubeGeometry | null = null;
+function getCandyCaneGeometry(): THREE.TubeGeometry {
+  if (sharedCandyCaneGeo) return sharedCandyCaneGeo;
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, -0.45, 0),
+    new THREE.Vector3(0, 0.0, 0),
+    new THREE.Vector3(0, 0.34, 0),
+    new THREE.Vector3(0.05, 0.48, 0),
+    new THREE.Vector3(0.18, 0.52, 0),
+    new THREE.Vector3(0.27, 0.43, 0),
+    new THREE.Vector3(0.27, 0.31, 0),
+  ]);
+  sharedCandyCaneGeo = new THREE.TubeGeometry(curve, 28, 0.046, 10, false);
+  return sharedCandyCaneGeo;
+}
+
+/**
+ * Reusable 3D curved red-and-white peppermint Candy Cane with optional red bow.
+ */
+function CandyCane3D({
+  position = [0, 0, 0],
+  rotation = [0, 0, 0],
+  scale = 1,
+  withBow = false,
+}: {
+  position?: [number, number, number];
+  rotation?: [number, number, number];
+  scale?: number;
+  withBow?: boolean;
+}) {
+  const tex = useMemo(() => getCandyCaneTexture(), []);
+  const geo = useMemo(() => getCandyCaneGeometry(), []);
+
+  return (
+    <group position={position} rotation={rotation} scale={scale}>
+      <mesh geometry={geo} castShadow>
+        <meshStandardMaterial map={tex} roughness={0.22} metalness={0.08} />
+      </mesh>
+      {withBow && (
+        <group position={[0, 0.16, 0.05]}>
+          <mesh position={[-0.06, 0, 0]} rotation={[0, 0, 0.35]}>
+            <torusGeometry args={[0.055, 0.018, 8, 14]} />
+            <meshStandardMaterial color="#C8182C" roughness={0.45} />
+          </mesh>
+          <mesh position={[0.06, 0, 0]} rotation={[0, 0, -0.35]}>
+            <torusGeometry args={[0.055, 0.018, 8, 14]} />
+            <meshStandardMaterial color="#C8182C" roughness={0.45} />
+          </mesh>
+          <mesh>
+            <sphereGeometry args={[0.028, 8, 8]} />
+            <meshStandardMaterial color="#F5C76B" metalness={0.85} roughness={0.2} />
+          </mesh>
+        </group>
+      )}
+    </group>
+  );
+}
+
+/**
+ * Reusable 3D plush Christmas Stocking with fluffy white fur cuff, heel/toe accents,
+ * gold hanging loop, and a mini candy cane peeking out the top!
+ */
+function ChristmasStocking3D({
+  position = [0, 0, 0],
+  rotation = [0, 0, 0],
+  scale = 1,
+  mainColor = '#B81424',
+  accentColor = '#1E5B34',
+}: {
+  position?: [number, number, number];
+  rotation?: [number, number, number];
+  scale?: number;
+  mainColor?: string;
+  accentColor?: string;
+}) {
+  return (
+    <group position={position} rotation={rotation} scale={scale}>
+      {/* Gold hanging loop */}
+      <mesh position={[-0.08, 0.36, 0]}>
+        <torusGeometry args={[0.048, 0.012, 8, 14]} />
+        <meshStandardMaterial color="#F5C76B" metalness={0.88} roughness={0.2} />
+      </mesh>
+      {/* Fluffy white plush cuff */}
+      <RoundedBox args={[0.28, 0.12, 0.16]} radius={0.05} smoothness={3} position={[0, 0.25, 0]}>
+        <meshStandardMaterial color="#F8FBFF" roughness={0.88} />
+      </RoundedBox>
+      {/* Stocking leg */}
+      <mesh position={[0, 0.02, 0]} castShadow>
+        <capsuleGeometry args={[0.105, 0.26, 8, 14]} />
+        <meshStandardMaterial color={mainColor} roughness={0.78} />
+      </mesh>
+      {/* Heel patch */}
+      <mesh position={[-0.06, -0.14, 0]}>
+        <sphereGeometry args={[0.095, 12, 12]} />
+        <meshStandardMaterial color={accentColor} roughness={0.78} />
+      </mesh>
+      {/* Rounded boot foot & toe */}
+      <mesh position={[0.1, -0.16, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
+        <capsuleGeometry args={[0.098, 0.18, 8, 14]} />
+        <meshStandardMaterial color={mainColor} roughness={0.78} />
+      </mesh>
+      <mesh position={[0.2, -0.16, 0]}>
+        <sphereGeometry args={[0.095, 12, 12]} />
+        <meshStandardMaterial color={accentColor} roughness={0.78} />
+      </mesh>
+      {/* Mini candy cane peeking playfully out of the stocking */}
+      <CandyCane3D position={[0.04, 0.34, 0.01]} rotation={[0, 0, -0.25]} scale={0.38} />
+    </group>
+  );
+}
+
+/**
+ * Festive Candy Canes & Christmas Stockings decorating the main Christmas Tree,
+ * framing the gift pile on the snow island, and lining the lakeside boardwalk!
+ */
+function FestiveStockingsAndCandyCanes() {
+  const treeStockings = useMemo(() => {
+    const items: Array<{ pos: [number, number, number]; rotY: number; green: boolean }> = [];
+    const count = 8;
+    for (let i = 0; i < count; i++) {
+      const y = 1.45 + (i % 4) * 1.05;
+      const angle = (i / count) * Math.PI * 2 + 0.35;
+      const r = getTreeRadiusAtY(y) + 0.09;
+      items.push({
+        pos: [Math.cos(angle) * r, y, Math.sin(angle) * r],
+        rotY: Math.atan2(Math.cos(angle), Math.sin(angle)),
+        green: i % 2 === 1,
+      });
+    }
+    return items;
+  }, []);
+
+  const treeCandyCanes = useMemo(() => {
+    const items: Array<{ pos: [number, number, number]; rotY: number; tilt: number }> = [];
+    const count = 10;
+    for (let i = 0; i < count; i++) {
+      const y = 1.25 + (i % 5) * 0.96;
+      const angle = (i / count) * Math.PI * 2 + 0.72;
+      const r = getTreeRadiusAtY(y) + 0.08;
+      items.push({
+        pos: [Math.cos(angle) * r, y, Math.sin(angle) * r],
+        rotY: Math.atan2(Math.cos(angle), Math.sin(angle)),
+        tilt: i % 2 === 0 ? 0.28 : -0.28,
+      });
+    }
+    return items;
+  }, []);
+
+  return (
+    <group>
+      {/* Plush Christmas Stockings hanging around the Christmas Tree */}
+      {treeStockings.map((s, idx) => (
+        <ChristmasStocking3D
+          key={`ts-${idx}`}
+          position={s.pos}
+          rotation={[0, s.rotY, 0.08]}
+          scale={0.62}
+          mainColor={s.green ? '#1B5E38' : '#C8182C'}
+          accentColor={s.green ? '#C8182C' : '#F5C76B'}
+        />
+      ))}
+
+      {/* Striped Peppermint Candy Canes tucked around the Christmas Tree */}
+      {treeCandyCanes.map((c, idx) => (
+        <CandyCane3D
+          key={`tc-${idx}`}
+          position={c.pos}
+          rotation={[0, c.rotY, c.tilt]}
+          scale={0.55}
+          withBow={idx % 2 === 0}
+        />
+      ))}
+
+      {/* Giant Festive Candy Cane Posts flanking the Gift Pile & Boardwalk Entrance */}
+      <CandyCane3D position={[-2.35, 0.72, 1.95]} rotation={[0, 0.45, -0.1]} scale={1.55} withBow />
+      <CandyCane3D position={[2.35, 0.72, 2.05]} rotation={[0, -2.6, 0.1]} scale={1.55} withBow />
+      <CandyCane3D position={[3.35, 0.65, 2.15]} rotation={[0, -0.6, 0.08]} scale={1.35} withBow />
+      <CandyCane3D position={[8.15, 0.75, 5.55]} rotation={[0, -2.2, -0.06]} scale={1.55} withBow />
+      <CandyCane3D position={[9.25, 0.75, 4.75]} rotation={[0, 0.85, 0.06]} scale={1.55} withBow />
+    </group>
+  );
+}
+
+/**
  * Flowing golden ribbon garland (TubeGeometry) + pearl beads + classic glossy baubles.
  */
 function ClassicTreeDecor() {
@@ -2162,12 +2386,28 @@ function NordicLogCabin({
           <meshStandardMaterial color="#46362C" roughness={0.86} />
         </mesh>
       ))}
-      {/* Left & Right Porch Railings */}
+      {/* Left & Right Porch Railings + Hanging Christmas Stockings */}
       {[-1.06, 1.06].map((rx, idx) => (
-        <mesh key={idx} position={[rx, 0.85, 1.72]}>
-          <boxGeometry args={[0.98, 0.07, 0.07]} />
-          <meshStandardMaterial color="#59463A" roughness={0.82} />
-        </mesh>
+        <group key={idx}>
+          <mesh position={[rx, 0.85, 1.72]}>
+            <boxGeometry args={[0.98, 0.07, 0.07]} />
+            <meshStandardMaterial color="#59463A" roughness={0.82} />
+          </mesh>
+          <ChristmasStocking3D
+            position={[rx - 0.18, 0.65, 1.78]}
+            rotation={[0, 0, 0.06]}
+            scale={0.72}
+            mainColor="#C8182C"
+            accentColor="#1B5E38"
+          />
+          <ChristmasStocking3D
+            position={[rx + 0.18, 0.65, 1.78]}
+            rotation={[0, 0, -0.06]}
+            scale={0.72}
+            mainColor="#1B5E38"
+            accentColor="#C8182C"
+          />
+        </group>
       ))}
       {/* Front Wooden Steps leading down to the snow */}
       {[0, 1, 2].map((step) => (
@@ -3149,6 +3389,27 @@ function OrnamentVisual({
         </group>
       );
 
+    case 'candy_cane':
+      return (
+        <CandyCane3D
+          position={[-0.06, -0.02, 0]}
+          rotation={[0, 0, hovered ? 0.18 : 0.08]}
+          scale={0.55}
+          withBow
+        />
+      );
+
+    case 'christmas_stocking':
+      return (
+        <ChristmasStocking3D
+          position={[-0.03, -0.02, 0]}
+          rotation={[0, 0, hovered ? -0.1 : 0.06]}
+          scale={0.62}
+          mainColor={colorHex || '#C8182C'}
+          accentColor="#1B5E38"
+        />
+      );
+
     case 'ribbon_card':
     default:
       return (
@@ -3323,6 +3584,9 @@ export function TreeScene({
 
       {/* Flowing Satin-Gold Ribbon & Glossy Baubles */}
       <ClassicTreeDecor />
+
+      {/* Festive Plush Christmas Stockings & Peppermint Candy Canes */}
+      <FestiveStockingsAndCandyCanes />
 
       {/* Crimson-Red & Gold Topper Star */}
       <CrimsonGoldTopperStar />

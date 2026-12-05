@@ -6,7 +6,7 @@ create table if not exists public.ornaments (
   id uuid primary key default gen_random_uuid(),
   sender_name text not null check (char_length(sender_name) between 1 and 40),
   message text not null check (char_length(message) between 1 and 280),
-  ornament_type text not null check (ornament_type in ('gold_bauble','crimson_bauble','crystal_snowflake','silver_bell','mini_star','ribbon_card')),
+  ornament_type text not null check (ornament_type in ('gold_bauble','crimson_bauble','crystal_snowflake','silver_bell','mini_star','ribbon_card','candy_cane','christmas_stocking')),
   color_hex text not null default '#F5C76B',
   pos_x real not null,
   pos_y real not null,

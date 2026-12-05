@@ -4,7 +4,9 @@ export type OrnamentType =
   | 'crystal_snowflake'
   | 'silver_bell'
   | 'mini_star'
-  | 'ribbon_card';
+  | 'ribbon_card'
+  | 'candy_cane'
+  | 'christmas_stocking';
 
 export interface OrnamentRecord {
   id: string;
@@ -76,6 +78,18 @@ export const ORNAMENT_OPTIONS: OrnamentOptionMeta[] = [
     label: 'Thiệp Nơ Đỏ',
     subtitle: 'Thư tay trao gửi',
     defaultColor: '#9E1B32',
+  },
+  {
+    type: 'candy_cane',
+    label: 'Kẹo Gậy Noel',
+    subtitle: 'Ngọt ngào mùa đông',
+    defaultColor: '#E0243C',
+  },
+  {
+    type: 'christmas_stocking',
+    label: 'Tất Giáng Sinh',
+    subtitle: 'Đong đầy quà nhỏ',
+    defaultColor: '#B81424',
   },
 ];
 
