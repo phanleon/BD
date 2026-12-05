@@ -1,0 +1,3365 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useFrame, type ThreeEvent } from '@react-three/fiber';
+import { Html, MeshReflectorMaterial, RoundedBox, Sparkles } from '@react-three/drei';
+import * as THREE from 'three';
+import type { OrnamentRecord, OrnamentType } from '../../types';
+import { getTreeRadiusAtY, projectPointToTreeSurface } from '../../utils/fibonacciTree';
+
+interface TreeSceneProps {
+  ornaments: OrnamentRecord[];
+  onlineCount?: number;
+  onSelectOrnament: (ornament: OrnamentRecord) => void;
+  onTreeBranchClick?: (position: [number, number, number]) => void;
+  celebrationBurst: { position: [number, number, number]; key: number } | null;
+}
+
+function seededRandom(seed: number): number {
+  const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+/**
+ * Procedural feathery evergreen pine-bough texture with organic needles
+ * and soft moonlight-frosted tips (alpha-tested, zero blocky cones).
+ */
+function createPineFrondTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    ctx.clearRect(0, 0, size, size);
+
+    // Draw organic layered twigs radiating from bottom-center stem
+    const drawTwig = (
+      startX: number,
+      startY: number,
+      angle: number,
+      length: number,
+      needleSpread: number
+    ) => {
+      const endX = startX + Math.cos(angle) * length;
+      const endY = startY + Math.sin(angle) * length;
+
+      // Woody stem
+      ctx.strokeStyle = '#1E160E';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(startX, startY);
+      ctx.lineTo(endX, endY);
+      ctx.stroke();
+
+      // Hundreds of fine pine needles fanning out along the twig
+      const steps = 32;
+      for (let i = 0; i < steps; i++) {
+        const t = i / (steps - 1);
+        const bx = startX + (endX - startX) * t;
+        const by = startY + (endY - startY) * t;
+        const nLen = (1 - t * 0.45) * needleSpread;
+
+        for (const side of [-1, 1]) {
+          const nAngle = angle + side * (0.55 + (i % 3) * 0.14);
+          const nx = bx + Math.cos(nAngle) * nLen;
+          const ny = by + Math.sin(nAngle) * nLen;
+
+          const isFrostTip = t > 0.72 && i % 2 === 0;
+          ctx.strokeStyle = isFrostTip
+            ? 'rgba(202, 228, 245, 0.92)'
+            : t > 0.45
+              ? '#1E522B'
+              : '#0F3319';
+          ctx.lineWidth = isFrostTip ? 2.4 : 2.8;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(bx, by);
+          ctx.lineTo(nx, ny);
+          ctx.stroke();
+        }
+      }
+    };
+
+    // Main central bough + 4 natural side-shoots
+    drawTwig(size * 0.5, size * 0.95, -Math.PI / 2, size * 0.84, 34);
+    drawTwig(size * 0.5, size * 0.78, -Math.PI / 2 - 0.52, size * 0.56, 26);
+    drawTwig(size * 0.5, size * 0.78, -Math.PI / 2 + 0.52, size * 0.56, 26);
+    drawTwig(size * 0.5, size * 0.52, -Math.PI / 2 - 0.42, size * 0.42, 22);
+    drawTwig(size * 0.5, size * 0.52, -Math.PI / 2 + 0.42, size * 0.42, 22);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Creates a gently drooping, curved pine-bough card geometry so every branch
+ * arches naturally downward under the weight of winter snow.
+ */
+function createCurvedBoughGeometry(): THREE.PlaneGeometry {
+  const geo = new THREE.PlaneGeometry(1.0, 1.35, 4, 6);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+
+  // Shift pivot to base of branch (y = 0..1.35) and curve gracefully outward/downward
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i) + 0.675; // 0 at stem, 1.35 at tip
+    const t = y / 1.35;
+    // Drooping arch in Z + slight cup across X for volumetric fullness
+    const zCurve = Math.sin(t * Math.PI * 0.85) * 0.22 - t * t * 0.28 - Math.abs(x) * 0.14;
+    pos.setXYZ(i, x, y, zCurve);
+  }
+
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Organic feathery 16-whorl Christmas Tree built from drooping curved pine-needle fronds
+ * around a soft tapered dark-evergreen core.
+ */
+function OrganicFeatheryTree({
+  onDoubleClick,
+}: {
+  onDoubleClick: (e: ThreeEvent<MouseEvent>) => void;
+}) {
+  const frondTex = useMemo(() => createPineFrondTexture(), []);
+  const frondGeo = useMemo(() => createCurvedBoughGeometry(), []);
+  const instancedRef = useRef<THREE.InstancedMesh>(null);
+
+  const fronds = useMemo(() => {
+    const list: Array<{
+      pos: THREE.Vector3;
+      rot: THREE.Euler;
+      scale: THREE.Vector3;
+      color: THREE.Color;
+    }> = [];
+
+    const palette = [
+      new THREE.Color('#78A886'),
+      new THREE.Color('#8EBC9A'),
+      new THREE.Color('#A6CEB2'),
+      new THREE.Color('#C5DFD0'),
+    ];
+
+    const whorls = 16;
+    let seed = 1;
+
+    for (let w = 0; w < whorls; w++) {
+      const t = w / (whorls - 1);
+      const y = 0.85 + t * 5.45;
+      const baseR = getTreeRadiusAtY(y);
+      const countInWhorl = Math.max(7, Math.round(22 * (1 - t * 0.65)));
+
+      for (let i = 0; i < countInWhorl; i++) {
+        seed++;
+        const r1 = seededRandom(seed * 5 + 1);
+        const r2 = seededRandom(seed * 5 + 2);
+        const r3 = seededRandom(seed * 5 + 3);
+
+        const angle = (i / countInWhorl) * Math.PI * 2 + w * 0.55 + (r1 - 0.5) * 0.25;
+        const innerOffset = baseR * (0.28 + r2 * 0.24);
+        const px = Math.cos(angle) * innerOffset;
+        const pz = Math.sin(angle) * innerOffset;
+        const py = y + (r3 - 0.5) * 0.16;
+
+        const boughLen = Math.max(0.45, baseR * (0.72 + r1 * 0.25));
+        const boughWidth = boughLen * (0.78 + r2 * 0.24);
+
+        const dummy = new THREE.Object3D();
+        dummy.position.set(px, py, pz);
+        // Orient frond radially outward and pitched gently downward like a real spruce
+        dummy.rotation.set(0, -angle + Math.PI / 2, 0);
+        dummy.rotateX(1.08 + (1 - t) * 0.22 + (r3 - 0.5) * 0.18);
+        dummy.rotateZ((r1 - 0.5) * 0.35);
+
+        list.push({
+          pos: dummy.position.clone(),
+          rot: dummy.rotation.clone(),
+          scale: new THREE.Vector3(boughWidth, boughLen, 1),
+          color: palette[Math.floor(r2 * palette.length) % palette.length],
+        });
+      }
+    }
+
+    return list;
+  }, []);
+
+  useEffect(() => {
+    const mesh = instancedRef.current;
+    if (!mesh) return;
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < fronds.length; i++) {
+      const f = fronds[i];
+      dummy.position.copy(f.pos);
+      dummy.rotation.copy(f.rot);
+      dummy.scale.copy(f.scale);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      mesh.setColorAt(i, f.color);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }, [fronds]);
+
+  // Softly curved sculpted inner core so no gaps show through
+  const coreGeo = useMemo(() => {
+    const points: THREE.Vector2[] = [];
+    for (let i = 0; i <= 16; i++) {
+      const t = i / 16;
+      const y = 0.7 + t * 5.65;
+      const r = Math.max(0.02, getTreeRadiusAtY(y) * 0.68);
+      points.push(new THREE.Vector2(r, y));
+    }
+    return new THREE.LatheGeometry(points, 24);
+  }, []);
+
+  return (
+    <group>
+      {/* Sculpted curved inner evergreen body */}
+      <mesh geometry={coreGeo} castShadow receiveShadow>
+        <meshStandardMaterial color="#0A1E10" roughness={0.94} />
+      </mesh>
+
+      {/* Feathery drooping curved pine-needle fronds */}
+      <instancedMesh
+        ref={instancedRef}
+        args={[frondGeo, undefined, fronds.length]}
+        castShadow
+        receiveShadow
+      >
+        <meshStandardMaterial
+          map={frondTex}
+          alphaTest={0.35}
+          side={THREE.DoubleSide}
+          roughness={0.82}
+          metalness={0.04}
+        />
+      </instancedMesh>
+
+      {/* Smooth invisible raycast surface for double-click branch placement */}
+      <mesh position={[0, 3.7, 0]} onDoubleClick={onDoubleClick}>
+        <coneGeometry args={[2.45, 5.5, 24]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
+    </group>
+  );
+}
+
+/**
+ * Procedural soft radial starburst/bokeh texture for dreamy photographic glow.
+ */
+function createStarGlowTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    const cx = size / 2;
+    const cy = size / 2;
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, size / 2);
+    grad.addColorStop(0, 'rgba(255, 250, 225, 1)');
+    grad.addColorStop(0.22, 'rgba(255, 220, 140, 0.72)');
+    grad.addColorStop(0.55, 'rgba(245, 185, 85, 0.2)');
+    grad.addColorStop(1, 'rgba(245, 185, 85, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+
+    ctx.fillStyle = 'rgba(255, 248, 220, 0.48)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, size * 0.46, 2.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 2.2, size * 0.46, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Dense 320 warm incandescent fairy lights nestled inside and along the boughs.
+ */
+function DenseWarmFairyLights() {
+  const meshRef = useRef<THREE.InstancedMesh>(null);
+  const bulbCount = 320;
+
+  const bulbData = useMemo(() => {
+    const items: Array<{
+      position: THREE.Vector3;
+      phase: number;
+      baseColor: THREE.Color;
+      scale: number;
+    }> = [];
+
+    const warmGlow = new THREE.Color('#FFF0C2');
+    const incandescent = new THREE.Color('#FFD27A');
+    const softAmber = new THREE.Color('#FFB84D');
+
+    const turns = 11.5;
+    for (let i = 0; i < bulbCount; i++) {
+      const t = i / (bulbCount - 1);
+      const y = 0.88 + t * 5.42;
+      const outerR = getTreeRadiusAtY(y);
+      const depthFactor = i % 3 === 0 ? 0.72 : i % 3 === 1 ? 0.94 : 1.04;
+      const r = outerR * depthFactor;
+      const theta = t * Math.PI * 2 * turns + seededRandom(i * 7) * 0.45;
+
+      const colorChoice = i % 4 === 0 ? warmGlow : i % 3 === 0 ? softAmber : incandescent;
+      items.push({
+        position: new THREE.Vector3(Math.cos(theta) * r, y, Math.sin(theta) * r),
+        phase: seededRandom(i * 13) * Math.PI * 2,
+        baseColor: colorChoice,
+        scale: i % 5 === 0 ? 0.05 : 0.035,
+      });
+    }
+    return items;
+  }, []);
+
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  const colorTmp = useMemo(() => new THREE.Color(), []);
+
+  useFrame((state) => {
+    const mesh = meshRef.current;
+    if (!mesh) return;
+    const t = state.clock.elapsedTime;
+
+    for (let i = 0; i < bulbData.length; i++) {
+      const bulb = bulbData[i];
+      const wave = 0.5 + 0.5 * Math.sin(t * 2.4 + bulb.phase);
+      const s = bulb.scale * (0.85 + wave * 0.45);
+
+      dummy.position.copy(bulb.position);
+      dummy.scale.setScalar(s);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+
+      const brightness = 1.15 + wave * 1.45;
+      colorTmp.copy(bulb.baseColor).multiplyScalar(brightness);
+      mesh.setColorAt(i, colorTmp);
+    }
+
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  });
+
+  return (
+    <instancedMesh ref={meshRef} args={[undefined, undefined, bulbCount]}>
+      <sphereGeometry args={[1, 8, 8]} />
+      <meshBasicMaterial toneMapped={false} />
+    </instancedMesh>
+  );
+}
+
+/**
+ * Dreamy photographic bokeh starlight halos layered around the tree's fairy lights.
+ */
+function TreeBokehGlow() {
+  const glowTex = useMemo(() => createStarGlowTexture(), []);
+  const pointsRef = useRef<THREE.Points>(null);
+
+  const geometry = useMemo(() => {
+    const count = 90;
+    const pos = new Float32Array(count * 3);
+    const turns = 9.2;
+    for (let i = 0; i < count; i++) {
+      const t = i / (count - 1);
+      const y = 0.95 + t * 5.3;
+      const r = getTreeRadiusAtY(y) * 1.02;
+      const theta = t * Math.PI * 2 * turns + seededRandom(i * 19) * 0.5;
+      pos[i * 3] = Math.cos(theta) * r;
+      pos[i * 3 + 1] = y;
+      pos[i * 3 + 2] = Math.sin(theta) * r;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    return geo;
+  }, []);
+
+  useFrame((state) => {
+    if (!pointsRef.current) return;
+    const mat = pointsRef.current.material as THREE.PointsMaterial;
+    mat.opacity = 0.56 + Math.sin(state.clock.elapsedTime * 1.8) * 0.14;
+  });
+
+  return (
+    <points ref={pointsRef} geometry={geometry}>
+      <pointsMaterial
+        map={glowTex}
+        size={0.58}
+        sizeAttenuation
+        transparent
+        opacity={0.62}
+        depthWrite={false}
+        blending={THREE.AdditiveBlending}
+        color="#FFE29B"
+        toneMapped={false}
+      />
+    </points>
+  );
+}
+
+/**
+ * Flowing golden ribbon garland (TubeGeometry) + pearl beads + classic glossy baubles.
+ */
+function ClassicTreeDecor() {
+  const crimsonBaublesRef = useRef<THREE.InstancedMesh>(null);
+  const goldBaublesRef = useRef<THREE.InstancedMesh>(null);
+
+  // Flowing spiral satin-gold ribbon wrapping gracefully around the tree
+  const ribbonGeo = useMemo(() => {
+    const pts: THREE.Vector3[] = [];
+    const total = 140;
+    const turns = 5.5;
+    for (let i = 0; i <= total; i++) {
+      const t = i / total;
+      const y = 1.05 + t * 5.05 + Math.sin(t * Math.PI * 22) * 0.08;
+      const r = getTreeRadiusAtY(y) + 0.08;
+      const theta = t * Math.PI * 2 * turns;
+      pts.push(new THREE.Vector3(Math.cos(theta) * r, y, Math.sin(theta) * r));
+    }
+    const curve = new THREE.CatmullRomCurve3(pts);
+    return new THREE.TubeGeometry(curve, 180, 0.026, 8, false);
+  }, []);
+
+  const { crimsonPositions, goldPositions } = useMemo(() => {
+    const cPos: Array<{ pos: THREE.Vector3; scale: number }> = [];
+    const auPos: Array<{ pos: THREE.Vector3; scale: number }> = [];
+
+    for (let i = 0; i < 44; i++) {
+      const frac = (i + 0.5) / 44;
+      const y = 1.05 + (1 - Math.sqrt(1 - frac * 0.92)) * 4.85;
+      const theta = i * 2.39996 + 0.9;
+      const r = getTreeRadiusAtY(y) + 0.04;
+      const pos = new THREE.Vector3(Math.cos(theta) * r, y, Math.sin(theta) * r);
+      const s = 0.085 + seededRandom(i * 19) * 0.04;
+
+      if (i % 2 === 0) cPos.push({ pos, scale: s });
+      else auPos.push({ pos, scale: s });
+    }
+
+    return { crimsonPositions: cPos, goldPositions: auPos };
+  }, []);
+
+  useEffect(() => {
+    const dummy = new THREE.Object3D();
+    if (crimsonBaublesRef.current) {
+      crimsonPositions.forEach((b, idx) => {
+        dummy.position.copy(b.pos);
+        dummy.scale.setScalar(b.scale);
+        dummy.updateMatrix();
+        crimsonBaublesRef.current!.setMatrixAt(idx, dummy.matrix);
+      });
+      crimsonBaublesRef.current.instanceMatrix.needsUpdate = true;
+    }
+    if (goldBaublesRef.current) {
+      goldPositions.forEach((b, idx) => {
+        dummy.position.copy(b.pos);
+        dummy.scale.setScalar(b.scale);
+        dummy.updateMatrix();
+        goldBaublesRef.current!.setMatrixAt(idx, dummy.matrix);
+      });
+      goldBaublesRef.current.instanceMatrix.needsUpdate = true;
+    }
+  }, [crimsonPositions, goldPositions]);
+
+  return (
+    <group>
+      {/* Flowing sculpted golden ribbon */}
+      <mesh geometry={ribbonGeo}>
+        <meshStandardMaterial
+          color="#F5C76B"
+          emissive="#B88224"
+          emissiveIntensity={0.28}
+          metalness={0.86}
+          roughness={0.22}
+        />
+      </mesh>
+
+      {/* Glossy crimson baubles */}
+      <instancedMesh ref={crimsonBaublesRef} args={[undefined, undefined, crimsonPositions.length]} castShadow>
+        <sphereGeometry args={[1, 16, 16]} />
+        <meshStandardMaterial color="#B81424" metalness={0.72} roughness={0.14} />
+      </instancedMesh>
+
+      {/* Antique gold baubles */}
+      <instancedMesh ref={goldBaublesRef} args={[undefined, undefined, goldPositions.length]} castShadow>
+        <sphereGeometry args={[1, 16, 16]} />
+        <meshStandardMaterial color="#E8B44C" metalness={0.9} roughness={0.16} />
+      </instancedMesh>
+    </group>
+  );
+}
+
+/**
+ * Crimson-velvet & golden Bethlehem Star topper with dreamy starburst halo.
+ */
+function CrimsonGoldTopperStar() {
+  const starRef = useRef<THREE.Group>(null);
+  const glowTex = useMemo(() => createStarGlowTexture(), []);
+
+  const starGeometry = useMemo(() => {
+    const shape = new THREE.Shape();
+    const spikes = 5;
+    const outerR = 0.42;
+    const innerR = 0.17;
+
+    for (let i = 0; i < spikes * 2; i++) {
+      const r = i % 2 === 0 ? outerR : innerR;
+      const angle = (i / (spikes * 2)) * Math.PI * 2 - Math.PI / 2;
+      const x = Math.cos(angle) * r;
+      const y = Math.sin(angle) * r;
+      if (i === 0) shape.moveTo(x, y);
+      else shape.lineTo(x, y);
+    }
+    shape.closePath();
+
+    const extrude = new THREE.ExtrudeGeometry(shape, {
+      depth: 0.08,
+      bevelEnabled: true,
+      bevelThickness: 0.04,
+      bevelSize: 0.035,
+      bevelSegments: 3,
+    });
+    extrude.center();
+    return extrude;
+  }, []);
+
+  useFrame((state, rawDelta) => {
+    const delta = Math.min(rawDelta, 0.05);
+    if (starRef.current) {
+      starRef.current.rotation.y += delta * 0.32;
+      const pulse = 1 + Math.sin(state.clock.elapsedTime * 2.2) * 0.04;
+      starRef.current.scale.setScalar(pulse);
+    }
+  });
+
+  return (
+    <group position={[0, 6.6, 0]}>
+      <group ref={starRef}>
+        <mesh geometry={starGeometry}>
+          <meshStandardMaterial
+            color="#C91E32"
+            emissive="#A01224"
+            emissiveIntensity={1.25}
+            metalness={0.58}
+            roughness={0.18}
+          />
+        </mesh>
+        <mesh position={[0, 0, 0.05]}>
+          <octahedronGeometry args={[0.12, 0]} />
+          <meshBasicMaterial color="#FFE294" toneMapped={false} />
+        </mesh>
+      </group>
+      <sprite scale={[2.3, 2.3, 1]}>
+        <spriteMaterial
+          map={glowTex}
+          color="#FFE394"
+          transparent
+          opacity={0.75}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+          toneMapped={false}
+        />
+      </sprite>
+      <pointLight color="#FFD180" intensity={3.8} distance={9} decay={2} />
+    </group>
+  );
+}
+
+/**
+ * Handcrafted gift pile using smooth beveled RoundedBox packages,
+ * cylindrical hatboxes, and sculpted velvet Santa gift sacks (zero sharp cubes!).
+ */
+function HandcraftedGiftPile() {
+  const sackGeo = useMemo(() => {
+    const pts = [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.36, 0.02),
+      new THREE.Vector2(0.46, 0.2),
+      new THREE.Vector2(0.42, 0.45),
+      new THREE.Vector2(0.26, 0.65),
+      new THREE.Vector2(0.14, 0.74),
+      new THREE.Vector2(0.24, 0.88),
+      new THREE.Vector2(0.18, 0.92),
+    ];
+    return new THREE.LatheGeometry(pts, 20);
+  }, []);
+
+  const roundedGifts = useMemo(
+    () => [
+      { pos: [-1.85, 0.3, 1.35] as [number, number, number], size: [0.88, 0.6, 0.72] as [number, number, number], rot: 0.24, box: '#9E1B32', ribbon: '#F0CC7E' },
+      { pos: [-0.52, 0.42, 1.48] as [number, number, number], size: [0.84, 0.84, 0.68] as [number, number, number], rot: 0.1, box: '#C99E46', ribbon: '#B81424' },
+      { pos: [1.32, 0.36, 1.28] as [number, number, number], size: [0.94, 0.72, 0.76] as [number, number, number], rot: 0.18, box: '#1C3F23', ribbon: '#C92A42' },
+      { pos: [0.68, 0.22, 1.98] as [number, number, number], size: [0.64, 0.42, 0.54] as [number, number, number], rot: -0.22, box: '#B55B54', ribbon: '#F2DCAA' },
+      { pos: [1.62, 0.21, 1.88] as [number, number, number], size: [0.72, 0.4, 0.58] as [number, number, number], rot: 0.32, box: '#9E1B32', ribbon: '#F2DCAA' },
+      { pos: [-1.15, 0.24, -1.42] as [number, number, number], size: [0.74, 0.48, 0.62] as [number, number, number], rot: 0.35, box: '#1A3A24', ribbon: '#F5C76B' },
+      { pos: [1.15, 0.26, -1.35] as [number, number, number], size: [0.68, 0.52, 0.64] as [number, number, number], rot: -0.38, box: '#9E1B32', ribbon: '#F5C76B' },
+    ],
+    []
+  );
+
+  return (
+    <group>
+      {/* Smoothly beveled gift boxes */}
+      {roundedGifts.map((g, idx) => (
+        <group key={idx} position={g.pos} rotation={[0, g.rot, 0]}>
+          <RoundedBox args={g.size} radius={0.07} smoothness={4} castShadow receiveShadow>
+            <meshStandardMaterial color={g.box} roughness={0.42} metalness={0.22} />
+          </RoundedBox>
+          <RoundedBox args={[g.size[0] + 0.025, g.size[1] + 0.025, 0.08]} radius={0.02} smoothness={2}>
+            <meshStandardMaterial color={g.ribbon} roughness={0.26} metalness={0.68} />
+          </RoundedBox>
+          <RoundedBox args={[0.08, g.size[1] + 0.025, g.size[2] + 0.025]} radius={0.02} smoothness={2}>
+            <meshStandardMaterial color={g.ribbon} roughness={0.26} metalness={0.68} />
+          </RoundedBox>
+          {/* Plush ribbon bow */}
+          <mesh position={[-0.08, g.size[1] / 2 + 0.06, 0]} rotation={[0.2, 0, 0.45]}>
+            <torusGeometry args={[0.075, 0.024, 10, 18]} />
+            <meshStandardMaterial color={g.ribbon} roughness={0.22} metalness={0.7} />
+          </mesh>
+          <mesh position={[0.08, g.size[1] / 2 + 0.06, 0]} rotation={[-0.2, 0, -0.45]}>
+            <torusGeometry args={[0.075, 0.024, 10, 18]} />
+            <meshStandardMaterial color={g.ribbon} roughness={0.22} metalness={0.7} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Round luxury cylindrical hatboxes */}
+      {[
+        { pos: [-1.25, 0.25, 1.85] as [number, number, number], r: 0.34, h: 0.46, color: '#EFE5D1', lid: '#B81D38' },
+        { pos: [0.18, 0.22, 1.65] as [number, number, number], r: 0.3, h: 0.4, color: '#21472A', lid: '#E5B254' },
+      ].map((hb, idx) => (
+        <group key={idx} position={hb.pos}>
+          <mesh castShadow receiveShadow>
+            <cylinderGeometry args={[hb.r, hb.r, hb.h, 24]} />
+            <meshStandardMaterial color={hb.color} roughness={0.45} metalness={0.15} />
+          </mesh>
+          <mesh position={[0, hb.h / 2 - 0.03, 0]} castShadow>
+            <cylinderGeometry args={[hb.r + 0.03, hb.r + 0.03, 0.1, 24]} />
+            <meshStandardMaterial color={hb.lid} roughness={0.35} metalness={0.35} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Sculpted Crimson Velvet Santa Gift Sack tied with golden cord */}
+      <group position={[2.15, 0.02, 0.65]} rotation={[0, -0.45, 0.08]}>
+        <mesh geometry={sackGeo} castShadow receiveShadow>
+          <meshStandardMaterial color="#9E1B32" roughness={0.78} metalness={0.08} />
+        </mesh>
+        <mesh position={[0, 0.72, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.16, 0.028, 10, 20]} />
+          <meshStandardMaterial color="#F5C76B" metalness={0.85} roughness={0.22} />
+        </mesh>
+      </group>
+
+      {/* Loose glossy ornaments resting on the snow in front */}
+      <mesh position={[-0.78, 0.16, 2.38]} castShadow>
+        <sphereGeometry args={[0.16, 20, 20]} />
+        <meshStandardMaterial color="#E5B24C" metalness={0.9} roughness={0.14} />
+      </mesh>
+      <mesh position={[-0.42, 0.12, 2.48]} castShadow>
+        <sphereGeometry args={[0.12, 20, 20]} />
+        <meshStandardMaterial color="#B81424" metalness={0.72} roughness={0.16} />
+      </mesh>
+    </group>
+  );
+}
+
+/**
+ * Winter night sky gradient texture with 4-point star sparkles.
+ */
+function createWinterSkyTexture(): THREE.CanvasTexture {
+  const width = 512;
+  const height = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    const grad = ctx.createLinearGradient(0, 0, 0, height);
+    grad.addColorStop(0.0, '#071742');
+    grad.addColorStop(0.28, '#0E2D73');
+    grad.addColorStop(0.52, '#1A52AA');
+    grad.addColorStop(0.68, '#2C7BE0');
+    grad.addColorStop(1.0, '#0C255A');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+
+    for (let i = 0; i < 65; i++) {
+      const sx = seededRandom(i * 17 + 3) * width;
+      const sy = seededRandom(i * 23 + 7) * (height * 0.48);
+      const radius = 2 + seededRandom(i * 31) * 5.5;
+      const alpha = 0.45 + seededRandom(i * 41) * 0.55;
+
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.fillStyle = `rgba(255, 252, 235, ${alpha})`;
+      ctx.beginPath();
+      for (let p = 0; p < 4; p++) {
+        const angle = (p / 4) * Math.PI * 2;
+        ctx.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
+        ctx.lineTo(
+          Math.cos(angle + Math.PI / 4) * (radius * 0.22),
+          Math.sin(angle + Math.PI / 4) * (radius * 0.22)
+        );
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates a warm golden full moon texture with soft lunar craters.
+ */
+function createFullMoonTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    const cx = size / 2;
+    const cy = size / 2;
+    const r = size * 0.48;
+
+    const baseGrad = ctx.createRadialGradient(cx - 18, cy - 18, 12, cx, cy, r);
+    baseGrad.addColorStop(0, '#FFF8D6');
+    baseGrad.addColorStop(0.65, '#FCE594');
+    baseGrad.addColorStop(1, '#E8C15A');
+
+    ctx.fillStyle = baseGrad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    const craters = [
+      { x: 0.38, y: 0.36, cr: 26, a: 0.16 },
+      { x: 0.62, y: 0.42, cr: 34, a: 0.18 },
+      { x: 0.48, y: 0.62, cr: 22, a: 0.14 },
+      { x: 0.66, y: 0.66, cr: 18, a: 0.12 },
+      { x: 0.32, y: 0.58, cr: 15, a: 0.12 },
+    ];
+    for (const c of craters) {
+      ctx.fillStyle = `rgba(190, 140, 45, ${c.a})`;
+      ctx.beginPath();
+      ctx.arc(size * c.x, size * c.y, c.cr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createMoonHaloTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    const grad = ctx.createRadialGradient(size / 2, size / 2, 8, size / 2, size / 2, size / 2);
+    grad.addColorStop(0, 'rgba(255, 240, 175, 0.72)');
+    grad.addColorStop(0.42, 'rgba(245, 205, 110, 0.25)');
+    grad.addColorStop(1, 'rgba(38, 114, 201, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function FullMoon() {
+  const moonTex = useMemo(() => createFullMoonTexture(), []);
+  const haloTex = useMemo(() => createMoonHaloTexture(), []);
+
+  return (
+    <group position={[0.6, 15.8, -22.5]}>
+      <mesh position={[0, 0, -0.2]}>
+        <planeGeometry args={[9.2, 9.2]} />
+        <meshBasicMaterial
+          map={haloTex}
+          transparent
+          opacity={0.78}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+        />
+      </mesh>
+      <mesh>
+        <circleGeometry args={[2.2, 48]} />
+        <meshBasicMaterial map={moonTex} toneMapped={false} />
+      </mesh>
+      <pointLight color="#FFE9A8" intensity={1.8} distance={42} decay={1.5} />
+    </group>
+  );
+}
+
+/**
+ * Dramatic multi-layered Aurora Borealis curtains arching across the winter sky
+ * in luminous magenta-pink, orchid-violet, and icy-cyan vertical rays (matching the painting).
+ */
+function NorthernLights() {
+  const matRefs = useRef<Array<THREE.ShaderMaterial | null>>([]);
+
+  const curtains = useMemo(
+    () => [
+      { pos: [-5, 11.2, -21] as [number, number, number], rot: [0.1, 0.28, 0.08] as [number, number, number], size: [34, 10.5] as [number, number], phase: 0.0 },
+      { pos: [2, 12.6, -24] as [number, number, number], rot: [0.08, -0.1, -0.05] as [number, number, number], size: [42, 12.0] as [number, number], phase: 2.1 },
+      { pos: [9, 10.8, -19] as [number, number, number], rot: [0.12, -0.42, -0.08] as [number, number, number], size: [30, 9.5] as [number, number], phase: 4.2 },
+    ],
+    []
+  );
+
+  const uniformsList = useMemo(
+    () =>
+      curtains.map((c) => ({
+        uTime: { value: 0 },
+        uPhase: { value: c.phase },
+      })),
+    [curtains]
+  );
+
+  useFrame((state) => {
+    const t = state.clock.elapsedTime;
+    for (const mat of matRefs.current) {
+      if (mat) mat.uniforms.uTime.value = t;
+    }
+  });
+
+  return (
+    <group>
+      {curtains.map((c, idx) => (
+        <mesh key={idx} position={c.pos} rotation={c.rot}>
+          <planeGeometry args={[c.size[0], c.size[1], 56, 12]} />
+          <shaderMaterial
+            ref={(el) => {
+              matRefs.current[idx] = el;
+            }}
+            uniforms={uniformsList[idx]}
+            transparent
+            depthWrite={false}
+            side={THREE.DoubleSide}
+            blending={THREE.AdditiveBlending}
+            vertexShader={`
+              uniform float uTime;
+              uniform float uPhase;
+              varying vec2 vUv;
+              void main() {
+                vUv = uv;
+                vec3 pos = position;
+                float curve = sin(pos.x * 0.14 + uPhase + uTime * 0.25) * 3.2;
+                float ripple = cos(pos.x * 0.28 - uTime * 0.35 + uPhase) * 1.1;
+                pos.z += curve + ripple;
+                pos.y += sin(pos.x * 0.1 + uPhase) * 1.4;
+                gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+              }
+            `}
+            fragmentShader={`
+              uniform float uTime;
+              uniform float uPhase;
+              varying vec2 vUv;
+              void main() {
+                // Vertical sweeping aurora curtain rays
+                float rays1 = sin(vUv.x * 32.0 + uTime * 0.55 + uPhase) * 0.5 + 0.5;
+                float rays2 = sin(vUv.x * 58.0 - uTime * 0.4 + uPhase * 1.7) * 0.5 + 0.5;
+                float rays = pow(rays1 * 0.65 + rays2 * 0.35, 1.35);
+
+                float vFade = smoothstep(0.0, 0.24, vUv.y) * (1.0 - smoothstep(0.42, 1.0, vUv.y));
+                float hFade = smoothstep(0.0, 0.16, vUv.x) * (1.0 - smoothstep(0.84, 1.0, vUv.x));
+
+                // Luminous rose-magenta, orchid-violet, and icy-cyan aurora palette
+                vec3 cyan = vec3(0.32, 0.92, 0.86);
+                vec3 magenta = vec3(0.95, 0.46, 0.78);
+                vec3 violet = vec3(0.62, 0.34, 0.94);
+
+                vec3 col = mix(cyan, magenta, smoothstep(0.12, 0.65, vUv.y));
+                col = mix(col, violet, smoothstep(0.55, 0.95, vUv.y));
+                col = mix(col, vec3(1.0, 0.78, 0.92), rays * 0.35);
+
+                float alpha = vFade * hFade * (0.18 + rays * 0.36);
+                gl_FragColor = vec4(col, alpha);
+              }
+            `}
+          />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+/**
+ * High-detail 3D Pixar-style Santa Claus with golden round glasses, bushy eyebrows,
+ * multi-puff sculpted beard & mustache, flared velvet coat, hollow gold belt buckle,
+ * curved drooping hat, and cheerfully waving articulated arm.
+ */
+function AnimatedSanta3D({ position }: { position: [number, number, number] }) {
+  const rightArmRef = useRef<THREE.Group>(null);
+  const leftArmRef = useRef<THREE.Group>(null);
+  const headRef = useRef<THREE.Group>(null);
+
+  const coatGeo = useMemo(() => {
+    const pts = [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.36, 0.02),
+      new THREE.Vector2(0.38, 0.14),
+      new THREE.Vector2(0.35, 0.34),
+      new THREE.Vector2(0.32, 0.56),
+      new THREE.Vector2(0.24, 0.72),
+      new THREE.Vector2(0.14, 0.78),
+    ];
+    return new THREE.LatheGeometry(pts, 20);
+  }, []);
+
+  useFrame((state) => {
+    const t = state.clock.elapsedTime;
+    // Cheerful waving right arm!
+    if (rightArmRef.current) {
+      rightArmRef.current.rotation.z = 2.42 + Math.sin(t * 6.0) * 0.44;
+      rightArmRef.current.rotation.x = 0.28 + Math.cos(t * 6.0) * 0.14;
+    }
+    // Left arm gently holding the golden reins
+    if (leftArmRef.current) {
+      leftArmRef.current.rotation.z = -0.4 + Math.sin(t * 3.4) * 0.12;
+      leftArmRef.current.rotation.x = -0.35;
+    }
+    // Friendly head nod turning slightly toward the viewer
+    if (headRef.current) {
+      headRef.current.rotation.z = Math.sin(t * 3.0) * 0.08;
+      headRef.current.rotation.y = 0.32 + Math.sin(t * 1.9) * 0.16;
+    }
+  });
+
+  return (
+    <group position={position} rotation={[0, Math.PI / 2, 0]}>
+      {/* Detailed Shiny Black Boots with Gold Buckles & White Fur Cuffs */}
+      {[-0.14, 0.14].map((bx, idx) => (
+        <group key={idx} position={[bx, 0.16, 0]}>
+          <mesh castShadow>
+            <cylinderGeometry args={[0.095, 0.108, 0.3, 14]} />
+            <meshStandardMaterial color="#16161C" roughness={0.28} metalness={0.25} />
+          </mesh>
+          <mesh position={[0, -0.09, 0.075]} scale={[1.0, 0.75, 1.35]}>
+            <sphereGeometry args={[0.1, 14, 14]} />
+            <meshStandardMaterial color="#16161C" roughness={0.25} metalness={0.25} />
+          </mesh>
+          {/* Gold boot buckle */}
+          <mesh position={[0, 0.02, 0.105]}>
+            <boxGeometry args={[0.07, 0.055, 0.02]} />
+            <meshStandardMaterial color="#F5C76B" metalness={0.9} roughness={0.2} />
+          </mesh>
+          {/* White fur cuff */}
+          <mesh position={[0, 0.15, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.1, 0.044, 10, 16]} />
+            <meshStandardMaterial color="#F8FBFF" roughness={0.86} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Red Velvet Pants */}
+      {[-0.14, 0.14].map((px, idx) => (
+        <mesh key={idx} position={[px, 0.42, 0]}>
+          <cylinderGeometry args={[0.115, 0.105, 0.3, 14]} />
+          <meshStandardMaterial color="#B81426" roughness={0.62} />
+        </mesh>
+      ))}
+
+      {/* Sculpted Flared Velvet Santa Coat */}
+      <mesh geometry={coatGeo} position={[0, 0.48, 0]} castShadow>
+        <meshStandardMaterial color="#D41B30" roughness={0.56} metalness={0.06} />
+      </mesh>
+      {/* Plush White Fur Coat Hem, Collar & Vertical Trim */}
+      <mesh position={[0, 0.5, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.365, 0.058, 10, 22]} />
+        <meshStandardMaterial color="#F8FBFF" roughness={0.88} />
+      </mesh>
+      <mesh position={[0, 1.18, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.21, 0.052, 10, 18]} />
+        <meshStandardMaterial color="#F8FBFF" roughness={0.88} />
+      </mesh>
+      <RoundedBox args={[0.11, 0.66, 0.07]} radius={0.03} smoothness={2} position={[0, 0.85, 0.31]}>
+        <meshStandardMaterial color="#F8FBFF" roughness={0.88} />
+      </RoundedBox>
+      {/* Golden Coat Buttons */}
+      {[0.68, 0.98, 1.09].map((by, idx) => (
+        <mesh key={idx} position={[0, by, 0.35]}>
+          <sphereGeometry args={[0.025, 10, 10]} />
+          <meshStandardMaterial color="#F5C76B" metalness={0.92} roughness={0.18} />
+        </mesh>
+      ))}
+
+      {/* Black Leather Belt + Framed Hollow Golden Buckle */}
+      <mesh position={[0, 0.82, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.355, 0.048, 10, 24]} />
+        <meshStandardMaterial color="#18161A" roughness={0.35} metalness={0.22} />
+      </mesh>
+      <group position={[0, 0.82, 0.38]}>
+        <mesh position={[0, 0.06, 0]}>
+          <boxGeometry args={[0.16, 0.032, 0.045]} />
+          <meshStandardMaterial color="#F5C76B" metalness={0.92} roughness={0.18} />
+        </mesh>
+        <mesh position={[0, -0.06, 0]}>
+          <boxGeometry args={[0.16, 0.032, 0.045]} />
+          <meshStandardMaterial color="#F5C76B" metalness={0.92} roughness={0.18} />
+        </mesh>
+        <mesh position={[-0.068, 0, 0]}>
+          <boxGeometry args={[0.032, 0.14, 0.045]} />
+          <meshStandardMaterial color="#F5C76B" metalness={0.92} roughness={0.18} />
+        </mesh>
+        <mesh position={[0.068, 0, 0]}>
+          <boxGeometry args={[0.032, 0.14, 0.045]} />
+          <meshStandardMaterial color="#F5C76B" metalness={0.92} roughness={0.18} />
+        </mesh>
+      </group>
+
+      {/* Waving Right Arm with Fur Cuff & Mitten Thumb */}
+      <group ref={rightArmRef} position={[-0.34, 1.08, 0.04]}>
+        <mesh position={[0, -0.18, 0]} castShadow>
+          <capsuleGeometry args={[0.088, 0.24, 8, 12]} />
+          <meshStandardMaterial color="#D41B30" roughness={0.56} />
+        </mesh>
+        <mesh position={[0, -0.34, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.09, 0.04, 8, 14]} />
+          <meshStandardMaterial color="#F8FBFF" roughness={0.88} />
+        </mesh>
+        {/* Black mitten + thumb */}
+        <mesh position={[0, -0.44, 0]}>
+          <sphereGeometry args={[0.095, 14, 14]} />
+          <meshStandardMaterial color="#1B1A20" roughness={0.4} />
+        </mesh>
+        <mesh position={[0.07, -0.41, 0.04]} rotation={[0, 0, -0.6]}>
+          <capsuleGeometry args={[0.032, 0.06, 6, 8]} />
+          <meshStandardMaterial color="#1B1A20" roughness={0.4} />
+        </mesh>
+      </group>
+
+      {/* Left Arm Holding Reins */}
+      <group ref={leftArmRef} position={[0.34, 1.08, 0.04]}>
+        <mesh position={[0, -0.18, 0]} castShadow>
+          <capsuleGeometry args={[0.088, 0.24, 8, 12]} />
+          <meshStandardMaterial color="#D41B30" roughness={0.56} />
+        </mesh>
+        <mesh position={[0, -0.34, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.09, 0.04, 8, 14]} />
+          <meshStandardMaterial color="#F8FBFF" roughness={0.88} />
+        </mesh>
+        <mesh position={[0, -0.44, 0]}>
+          <sphereGeometry args={[0.095, 14, 14]} />
+          <meshStandardMaterial color="#1B1A20" roughness={0.4} />
+        </mesh>
+      </group>
+
+      {/* Expressive Detailed Santa Head */}
+      <group ref={headRef} position={[0, 1.38, 0.02]}>
+        {/* Warm sculpted face + ears */}
+        <mesh castShadow>
+          <sphereGeometry args={[0.23, 20, 20]} />
+          <meshStandardMaterial color="#FFCCB0" roughness={0.62} />
+        </mesh>
+        {[-0.22, 0.22].map((ex, idx) => (
+          <mesh key={idx} position={[ex, 0.0, -0.02]}>
+            <sphereGeometry args={[0.052, 10, 10]} />
+            <meshStandardMaterial color="#F7BFA0" roughness={0.65} />
+          </mesh>
+        ))}
+
+        {/* Eyes with Catchlights, Golden Round Glasses, Bushy Eyebrows & Rosy Cheeks */}
+        {[-1, 1].map((side) => (
+          <group key={side}>
+            {/* Eye + white sparkle */}
+            <mesh position={[side * 0.075, 0.045, 0.2]}>
+              <sphereGeometry args={[0.026, 10, 10]} />
+              <meshStandardMaterial color="#16141A" roughness={0.15} />
+            </mesh>
+            <mesh position={[side * 0.082, 0.055, 0.222]}>
+              <sphereGeometry args={[0.009, 6, 6]} />
+              <meshBasicMaterial color="#FFFFFF" />
+            </mesh>
+            {/* Golden wire-rimmed glasses */}
+            <mesh position={[side * 0.075, 0.045, 0.225]}>
+              <torusGeometry args={[0.048, 0.008, 8, 18]} />
+              <meshStandardMaterial color="#F5C76B" metalness={0.92} roughness={0.18} />
+            </mesh>
+            {/* Bushy white eyebrow */}
+            <mesh position={[side * 0.078, 0.11, 0.2]} rotation={[0, 0, -side * 0.15]}>
+              <capsuleGeometry args={[0.02, 0.055, 6, 8]} />
+              <meshStandardMaterial color="#FFFFFF" roughness={0.85} />
+            </mesh>
+            {/* Warm rosy cheek */}
+            <mesh position={[side * 0.125, -0.02, 0.185]}>
+              <sphereGeometry args={[0.042, 10, 10]} />
+              <meshStandardMaterial color="#FF8A96" roughness={0.8} />
+            </mesh>
+          </group>
+        ))}
+        {/* Glasses nose bridge */}
+        <mesh position={[0, 0.045, 0.228]} rotation={[0, 0, Math.PI / 2]}>
+          <cylinderGeometry args={[0.006, 0.006, 0.055, 8]} />
+          <meshStandardMaterial color="#F5C76B" metalness={0.92} roughness={0.18} />
+        </mesh>
+
+        {/* Warm Button Nose & Happy Smile */}
+        <mesh position={[0, 0.0, 0.235]}>
+          <sphereGeometry args={[0.042, 12, 12]} />
+          <meshStandardMaterial color="#F28A7A" roughness={0.58} />
+        </mesh>
+        <mesh position={[0, -0.09, 0.2]}>
+          <sphereGeometry args={[0.032, 10, 10]} />
+          <meshStandardMaterial color="#7A1822" roughness={0.7} />
+        </mesh>
+
+        {/* Layered Fluffy Sculpted White Beard & Handlebar Mustache */}
+        {[
+          [0, -0.17, 0.17, 0.15],
+          [-0.1, -0.13, 0.15, 0.12],
+          [0.1, -0.13, 0.15, 0.12],
+          [0, -0.26, 0.14, 0.125],
+          [-0.15, -0.05, 0.1, 0.1],
+          [0.15, -0.05, 0.1, 0.1],
+        ].map(([bx, by, bz, br], idx) => (
+          <mesh key={idx} position={[bx, by, bz]}>
+            <sphereGeometry args={[br, 14, 14]} />
+            <meshStandardMaterial color="#F9FCFF" roughness={0.88} />
+          </mesh>
+        ))}
+        {/* Curved Mustache */}
+        {[-1, 1].map((side) => (
+          <mesh key={side} position={[side * 0.075, -0.055, 0.22]} rotation={[0, 0, side * 0.35]}>
+            <capsuleGeometry args={[0.036, 0.07, 6, 10]} />
+            <meshStandardMaterial color="#FFFFFF" roughness={0.85} />
+          </mesh>
+        ))}
+
+        {/* Plush Curved Santa Hat with White Fur Brim & Pom-Pom */}
+        <mesh position={[0, 0.14, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.225, 0.065, 12, 22]} />
+          <meshStandardMaterial color="#F8FBFF" roughness={0.88} />
+        </mesh>
+        <mesh position={[-0.04, 0.32, -0.03]} rotation={[0.16, 0, 0.25]}>
+          <coneGeometry args={[0.215, 0.38, 16]} />
+          <meshStandardMaterial color="#D41B30" roughness={0.56} />
+        </mesh>
+        <mesh position={[-0.17, 0.44, -0.09]} rotation={[0.25, 0, 1.05]}>
+          <coneGeometry args={[0.11, 0.28, 14]} />
+          <meshStandardMaterial color="#C8182C" roughness={0.58} />
+        </mesh>
+        <mesh position={[-0.3, 0.38, -0.12]}>
+          <sphereGeometry args={[0.074, 14, 14]} />
+          <meshStandardMaterial color="#FFFFFF" roughness={0.88} />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
+/**
+ * High-detail 3D Pixar-style Reindeer with sculpted curved antlers (TubeGeometry),
+ * two-joint articulated galloping legs, leather harness with brass buckles,
+ * red & gold jingle-bell collar, expressive eyes with catchlights, pink-lined ears & wagging tail!
+ */
+function AnimatedReindeer3D({ position }: { position: [number, number, number] }) {
+  const headRef = useRef<THREE.Group>(null);
+  const tailRef = useRef<THREE.Mesh>(null);
+  const flLegRef = useRef<THREE.Group>(null);
+  const frLegRef = useRef<THREE.Group>(null);
+  const blLegRef = useRef<THREE.Group>(null);
+  const brLegRef = useRef<THREE.Group>(null);
+
+  // Curved natural branching antler beam using TubeGeometry
+  const antlerMainGeo = useMemo(() => {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(-0.04, 0.22, 0.08),
+      new THREE.Vector3(0.02, 0.46, 0.16),
+      new THREE.Vector3(0.12, 0.68, 0.18),
+    ]);
+    return new THREE.TubeGeometry(curve, 18, 0.028, 8, false);
+  }, []);
+
+  const antlerBranch1Geo = useMemo(() => {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.02, 0.22, 0.08),
+      new THREE.Vector3(0.12, 0.34, 0.12),
+      new THREE.Vector3(0.22, 0.48, 0.1),
+    ]);
+    return new THREE.TubeGeometry(curve, 12, 0.02, 8, false);
+  }, []);
+
+  const antlerBranch2Geo = useMemo(() => {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.02, 0.44, 0.15),
+      new THREE.Vector3(-0.1, 0.56, 0.2),
+      new THREE.Vector3(-0.14, 0.7, 0.22),
+    ]);
+    return new THREE.TubeGeometry(curve, 12, 0.018, 8, false);
+  }, []);
+
+  useFrame((state) => {
+    const t = state.clock.elapsedTime;
+    const gallop = Math.sin(t * 7.2);
+    const gallopOpp = Math.sin(t * 7.2 + Math.PI);
+
+    if (flLegRef.current) flLegRef.current.rotation.z = 0.28 + gallop * 0.56;
+    if (frLegRef.current) frLegRef.current.rotation.z = 0.28 + gallopOpp * 0.56;
+    if (blLegRef.current) blLegRef.current.rotation.z = -0.28 + gallopOpp * 0.52;
+    if (brLegRef.current) brLegRef.current.rotation.z = -0.28 + gallop * 0.52;
+
+    if (headRef.current) {
+      headRef.current.rotation.z = Math.sin(t * 4.5) * 0.14;
+      headRef.current.rotation.y = Math.sin(t * 2.2) * 0.2;
+    }
+    if (tailRef.current) {
+      tailRef.current.rotation.x = Math.sin(t * 11.0) * 0.48;
+    }
+  });
+
+  const furColor = '#9E663B';
+  const furLight = '#C79367';
+  const creamColor = '#F2E2CC';
+  const antlerColor = '#4D2D19';
+
+  return (
+    <group position={position}>
+      {/* Contoured Caramel-Brown Body + Soft Cream Chest & Belly */}
+      <mesh position={[0, 0.9, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
+        <capsuleGeometry args={[0.28, 0.62, 10, 18]} />
+        <meshStandardMaterial color={furColor} roughness={0.72} />
+      </mesh>
+      <mesh position={[0.3, 0.85, 0]}>
+        <sphereGeometry args={[0.25, 16, 16]} />
+        <meshStandardMaterial color={creamColor} roughness={0.82} />
+      </mesh>
+      <mesh position={[0, 0.72, 0]} scale={[1.3, 0.6, 0.82]}>
+        <sphereGeometry args={[0.26, 14, 14]} />
+        <meshStandardMaterial color={creamColor} roughness={0.82} />
+      </mesh>
+
+      {/* Leather Saddle Harness Strap with Brass Buckles */}
+      <mesh position={[0.02, 0.9, 0]} rotation={[0, Math.PI / 2, 0]}>
+        <torusGeometry args={[0.29, 0.036, 8, 22]} />
+        <meshStandardMaterial color="#2D1B12" roughness={0.42} metalness={0.2} />
+      </mesh>
+      {[-0.29, 0.29].map((bz, idx) => (
+        <mesh key={idx} position={[0.02, 0.92, bz]}>
+          <boxGeometry args={[0.08, 0.08, 0.03]} />
+          <meshStandardMaterial color="#F5C76B" metalness={0.9} roughness={0.2} />
+        </mesh>
+      ))}
+
+      {/* Crimson Velvet & Gold Jingle-Bell Collar */}
+      <group position={[0.37, 1.04, 0]} rotation={[0, 0, -0.45]}>
+        <mesh rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.225, 0.048, 10, 20]} />
+          <meshStandardMaterial color="#C8182C" roughness={0.48} />
+        </mesh>
+        {[0, 1, 2, 3, 4, 5, 6, 7].map((b) => {
+          const a = (b / 8) * Math.PI * 2;
+          return (
+            <mesh key={b} position={[Math.cos(a) * 0.24, 0, Math.sin(a) * 0.24]}>
+              <sphereGeometry args={[0.042, 10, 10]} />
+              <meshStandardMaterial color="#F5C76B" metalness={0.92} roughness={0.18} />
+            </mesh>
+          );
+        })}
+      </group>
+
+      {/* Wagging Fluffy Cream-Tipped Tail */}
+      <mesh ref={tailRef} position={[-0.5, 1.04, 0]} rotation={[0, 0, 0.6]}>
+        <coneGeometry args={[0.085, 0.26, 10]} />
+        <meshStandardMaterial color={creamColor} roughness={0.85} />
+      </mesh>
+
+      {/* Arched Muscular Neck */}
+      <mesh position={[0.42, 1.2, 0]} rotation={[0, 0, -0.32]} castShadow>
+        <cylinderGeometry args={[0.145, 0.2, 0.5, 14]} />
+        <meshStandardMaterial color={furColor} roughness={0.72} />
+      </mesh>
+
+      {/* Expressive Animated Head with Curved Antlers & Pink-Lined Ears */}
+      <group ref={headRef} position={[0.53, 1.48, 0]}>
+        <mesh castShadow>
+          <sphereGeometry args={[0.21, 18, 18]} />
+          <meshStandardMaterial color={furColor} roughness={0.72} />
+        </mesh>
+        {/* Sculpted Soft Cream Muzzle */}
+        <mesh position={[0.21, -0.04, 0]} rotation={[0, 0, Math.PI / 2]}>
+          <capsuleGeometry args={[0.105, 0.16, 8, 14]} />
+          <meshStandardMaterial color={furLight} roughness={0.75} />
+        </mesh>
+        <mesh position={[0.22, -0.09, 0]} scale={[1.1, 0.7, 0.9]}>
+          <sphereGeometry args={[0.09, 12, 12]} />
+          <meshStandardMaterial color={creamColor} roughness={0.82} />
+        </mesh>
+        {/* Glowing Rudolph Ruby Nose */}
+        <mesh position={[0.34, -0.015, 0]}>
+          <sphereGeometry args={[0.06, 14, 14]} />
+          <meshBasicMaterial color="#FF4258" toneMapped={false} />
+        </mesh>
+
+        {/* Expressive Layered Eyes, Pink-Lined Ears & Curved Sculpted Antlers */}
+        {[-1, 1].map((side) => (
+          <group key={side}>
+            {/* Sclera + Iris + Pupil + White Catchlight */}
+            <mesh position={[0.12, 0.065, side * 0.145]}>
+              <sphereGeometry args={[0.048, 12, 12]} />
+              <meshStandardMaterial color="#FFFFFF" roughness={0.18} />
+            </mesh>
+            <mesh position={[0.155, 0.065, side * 0.158]}>
+              <sphereGeometry args={[0.032, 10, 10]} />
+              <meshStandardMaterial color="#3B2010" roughness={0.2} />
+            </mesh>
+            <mesh position={[0.172, 0.075, side * 0.168]}>
+              <sphereGeometry args={[0.012, 8, 8]} />
+              <meshBasicMaterial color="#FFFFFF" />
+            </mesh>
+
+            {/* Perky Ear + Soft Pink Inner Ear */}
+            <group position={[-0.04, 0.14, side * 0.19]} rotation={[side * 0.48, 0, -0.32]}>
+              <mesh>
+                <coneGeometry args={[0.068, 0.22, 10]} />
+                <meshStandardMaterial color={furColor} roughness={0.78} />
+              </mesh>
+              <mesh position={[0.025, 0, 0]} scale={[0.55, 0.72, 0.55]}>
+                <coneGeometry args={[0.058, 0.18, 8]} />
+                <meshStandardMaterial color="#EFA7A7" roughness={0.8} />
+              </mesh>
+            </group>
+
+            {/* Smooth Curved Branching Antlers (TubeGeometry) */}
+            <group position={[0.0, 0.17, side * 0.06]} scale={[1, 1, side]}>
+              <mesh geometry={antlerMainGeo}>
+                <meshStandardMaterial color={antlerColor} roughness={0.68} />
+              </mesh>
+              <mesh geometry={antlerBranch1Geo}>
+                <meshStandardMaterial color={antlerColor} roughness={0.68} />
+              </mesh>
+              <mesh geometry={antlerBranch2Geo}>
+                <meshStandardMaterial color={antlerColor} roughness={0.68} />
+              </mesh>
+            </group>
+          </group>
+        ))}
+      </group>
+
+      {/* 4 Two-Segment Articulated Prancing Legs with Knee Joints & Hooves */}
+      {[
+        { ref: flLegRef, pos: [0.3, 0.7, 0.17] as [number, number, number], kneeBend: -0.35 },
+        { ref: frLegRef, pos: [0.3, 0.7, -0.17] as [number, number, number], kneeBend: -0.35 },
+        { ref: blLegRef, pos: [-0.32, 0.7, 0.17] as [number, number, number], kneeBend: 0.28 },
+        { ref: brLegRef, pos: [-0.32, 0.7, -0.17] as [number, number, number], kneeBend: 0.28 },
+      ].map((leg, idx) => (
+        <group key={idx} ref={leg.ref} position={leg.pos}>
+          {/* Upper leg */}
+          <mesh position={[0, -0.16, 0]} castShadow>
+            <capsuleGeometry args={[0.062, 0.24, 6, 10]} />
+            <meshStandardMaterial color={furColor} roughness={0.74} />
+          </mesh>
+          {/* Lower shin + sculpted dark hoof */}
+          <group position={[0, -0.32, 0]} rotation={[0, 0, leg.kneeBend]}>
+            <mesh position={[0, -0.14, 0]}>
+              <cylinderGeometry args={[0.044, 0.036, 0.28, 10]} />
+              <meshStandardMaterial color={furLight} roughness={0.75} />
+            </mesh>
+            <mesh position={[0.015, -0.3, 0]}>
+              <cylinderGeometry args={[0.04, 0.054, 0.09, 10]} />
+              <meshStandardMaterial color="#1A1514" roughness={0.32} metalness={0.2} />
+            </mesh>
+          </group>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/**
+ * Full 3D Ornate Red & Gold Sleigh with golden filigree rim, tufted cushion,
+ * towering ribbon-wrapped gift pile, AnimatedSanta3D & AnimatedReindeer3D!
+ */
+function OrnateSantaSleigh3D() {
+  const runnerGeo = useMemo(() => {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-1.35, 0.22, 0),
+      new THREE.Vector3(-1.05, 0.04, 0),
+      new THREE.Vector3(0.0, 0.02, 0),
+      new THREE.Vector3(1.15, 0.06, 0),
+      new THREE.Vector3(1.54, 0.36, 0),
+      new THREE.Vector3(1.32, 0.54, 0),
+    ]);
+    return new THREE.TubeGeometry(curve, 36, 0.05, 10, false);
+  }, []);
+
+  const goldTrimGeo = useMemo(() => {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(1.06, 0.44, 0),
+      new THREE.Vector3(1.16, 0.72, 0),
+      new THREE.Vector3(0.85, 0.8, 0),
+      new THREE.Vector3(0.2, 0.66, 0),
+      new THREE.Vector3(-0.35, 0.98, 0),
+      new THREE.Vector3(-0.98, 1.28, 0),
+      new THREE.Vector3(-1.24, 1.16, 0),
+    ]);
+    return new THREE.TubeGeometry(curve, 32, 0.038, 10, false);
+  }, []);
+
+  const sleighSideGeo = useMemo(() => {
+    const shape = new THREE.Shape();
+    shape.moveTo(-1.15, 0.28);
+    shape.lineTo(1.05, 0.28);
+    shape.bezierCurveTo(1.25, 0.42, 1.22, 0.72, 0.92, 0.78);
+    shape.bezierCurveTo(0.45, 0.65, 0.05, 0.62, -0.35, 0.98);
+    shape.bezierCurveTo(-0.75, 1.32, -1.12, 1.32, -1.24, 1.15);
+    shape.bezierCurveTo(-1.28, 0.85, -1.22, 0.52, -1.15, 0.28);
+    shape.closePath();
+
+    return new THREE.ExtrudeGeometry(shape, {
+      depth: 0.09,
+      bevelEnabled: true,
+      bevelThickness: 0.03,
+      bevelSize: 0.025,
+      bevelSegments: 3,
+    });
+  }, []);
+
+  const sleighGifts = useMemo(
+    () => [
+      { pos: [0, 0.31, 0] as [number, number, number], size: [0.88, 0.62, 0.92] as [number, number, number], rot: 0, box: '#1DC4A8', ribbon: '#C92A42' },
+      { pos: [-0.18, 0.82, 0.18] as [number, number, number], size: [0.48, 0.42, 0.48] as [number, number, number], rot: 0.18, box: '#D41B30', ribbon: '#F5C76B' },
+      { pos: [0.2, 0.8, -0.18] as [number, number, number], size: [0.44, 0.38, 0.44] as [number, number, number], rot: -0.22, box: '#F2ECE0', ribbon: '#C92A42' },
+      { pos: [-0.12, 1.18, -0.05] as [number, number, number], size: [0.38, 0.34, 0.38] as [number, number, number], rot: 0.32, box: '#E8B44C', ribbon: '#B81424' },
+      { pos: [0.16, 1.14, 0.16] as [number, number, number], size: [0.34, 0.3, 0.34] as [number, number, number], rot: -0.15, box: '#B81424', ribbon: '#FFE08A' },
+    ],
+    []
+  );
+
+  return (
+    <group scale={0.92}>
+      {/* Sleigh Body */}
+      <group position={[-0.78, 0, 0]}>
+        {/* Left & Right Curved Gold Runners + Support Struts */}
+        {[-0.58, 0.58].map((rz, idx) => (
+          <group key={idx} position={[0, 0, rz]}>
+            <mesh geometry={runnerGeo}>
+              <meshStandardMaterial color="#F5C76B" metalness={0.92} roughness={0.16} />
+            </mesh>
+            {[-0.75, 0.05, 0.75].map((sx, sIdx) => (
+              <mesh key={sIdx} position={[sx, 0.18, 0]}>
+                <cylinderGeometry args={[0.028, 0.028, 0.28, 8]} />
+                <meshStandardMaterial color="#E5AE44" metalness={0.9} roughness={0.2} />
+              </mesh>
+            ))}
+          </group>
+        ))}
+
+        {/* Sleigh Floor, Crimson Side Panels & Golden Top Rail Trim */}
+        <RoundedBox args={[2.15, 0.14, 1.16]} radius={0.04} smoothness={2} position={[-0.05, 0.34, 0]}>
+          <meshStandardMaterial color="#7D1020" roughness={0.52} />
+        </RoundedBox>
+        {[-0.6, 0.51].map((sz, idx) => (
+          <group key={idx}>
+            <mesh geometry={sleighSideGeo} position={[0, 0, sz]}>
+              <meshStandardMaterial color="#C8182C" roughness={0.38} metalness={0.22} />
+            </mesh>
+            <mesh geometry={goldTrimGeo} position={[0, 0, sz + 0.045]}>
+              <meshStandardMaterial color="#F5C76B" metalness={0.92} roughness={0.18} />
+            </mesh>
+          </group>
+        ))}
+
+        {/* Plush white fur backrest trim */}
+        <mesh position={[-1.08, 1.24, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <capsuleGeometry args={[0.105, 1.06, 8, 14]} />
+          <meshStandardMaterial color="#F8FBFF" roughness={0.88} />
+        </mesh>
+
+        {/* Towering Pile of Ribbon-Wrapped Colorful Gifts */}
+        <group position={[-0.42, 0.42, 0]}>
+          {sleighGifts.map((g, idx) => (
+            <group key={idx} position={g.pos} rotation={[0, g.rot, 0]}>
+              <RoundedBox args={g.size} radius={0.04} smoothness={2}>
+                <meshStandardMaterial color={g.box} roughness={0.38} metalness={0.2} />
+              </RoundedBox>
+              <mesh>
+                <boxGeometry args={[g.size[0] + 0.02, g.size[1] + 0.02, 0.075]} />
+                <meshStandardMaterial color={g.ribbon} metalness={0.65} roughness={0.25} />
+              </mesh>
+              <mesh>
+                <boxGeometry args={[0.075, g.size[1] + 0.02, g.size[2] + 0.02]} />
+                <meshStandardMaterial color={g.ribbon} metalness={0.65} roughness={0.25} />
+              </mesh>
+              <mesh position={[0, g.size[1] / 2 + 0.045, 0]}>
+                <torusGeometry args={[0.06, 0.018, 8, 14]} />
+                <meshStandardMaterial color={g.ribbon} metalness={0.75} roughness={0.22} />
+              </mesh>
+            </group>
+          ))}
+        </group>
+
+        {/* Animated Waving Santa Claus */}
+        <AnimatedSanta3D position={[0.48, 0.38, 0]} />
+
+        {/* Warm Brass Front Lantern + Dedicated Key Lights illuminating Santa & Reindeer */}
+        <mesh position={[1.18, 0.74, 0]}>
+          <sphereGeometry args={[0.095, 12, 12]} />
+          <meshBasicMaterial color="#FFF0B8" toneMapped={false} />
+        </mesh>
+        <pointLight position={[1.1, 1.6, 1.8]} color="#FFE6B3" intensity={4.2} distance={9} decay={2} />
+      </group>
+
+      {/* Gleaming Golden Reins connecting Sleigh to Reindeer */}
+      {[-0.22, 0.22].map((rz, idx) => (
+        <mesh key={idx} position={[0.92, 0.98, rz]} rotation={[0, 0, 0.12]}>
+          <boxGeometry args={[1.65, 0.028, 0.028]} />
+          <meshStandardMaterial color="#F5C76B" metalness={0.92} roughness={0.18} />
+        </mesh>
+      ))}
+
+      {/* High-Detail Animated Prancing Reindeer */}
+      <AnimatedReindeer3D position={[1.78, 0.08, 0]} />
+    </group>
+  );
+}
+
+interface DroppingGiftState {
+  active: boolean;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  rot: THREE.Euler;
+  rotSpeed: THREE.Vector3;
+  targetY: number;
+  landed: boolean;
+  age: number;
+}
+
+const DROPPED_GIFT_COLORS = ['#C92A42', '#1DC4A8', '#E5B24C', '#D94B78', '#2E6BD9'];
+
+/**
+ * Full 3D Animated Santa Sleigh & Reindeer flying continuously across the sky
+ * above the Christmas Tree, dropping a wrapped 3D gift onto the tree every 3 seconds!
+ */
+function FlyingSantaSleigh() {
+  const sleighGroupRef = useRef<THREE.Group>(null);
+  const trailRef = useRef<THREE.InstancedMesh>(null);
+  const giftGroupRefs = useRef<Array<THREE.Group | null>>([]);
+  const dropTimerRef = useRef(2.2);
+  const nextPoolIdxRef = useRef(0);
+  const trailCount = 140;
+  const giftPoolSize = 10;
+
+  const giftStates = useRef<DroppingGiftState[]>(
+    Array.from({ length: giftPoolSize }).map(() => ({
+      active: false,
+      pos: new THREE.Vector3(0, -50, 0),
+      vel: new THREE.Vector3(),
+      rot: new THREE.Euler(),
+      rotSpeed: new THREE.Vector3(),
+      targetY: 2.0,
+      landed: false,
+      age: 0,
+    }))
+  );
+
+  const trailPoints = useMemo(() => {
+    const pts: Array<{ pos: THREE.Vector3; scale: number; phase: number }> = [];
+    for (let i = 0; i < trailCount; i++) {
+      const t = i / (trailCount - 1);
+      const x = -11.5 + t * 23.0;
+      const y = 5.75 + Math.sin(t * Math.PI * 2) * 0.3;
+      const spreadY = (seededRandom(i * 11) - 0.5) * 0.42;
+      const spreadZ = (seededRandom(i * 17) - 0.5) * 0.35;
+      pts.push({
+        pos: new THREE.Vector3(x, y + spreadY, 2.5 + spreadZ),
+        scale: 0.03 + seededRandom(i * 23) * 0.05,
+        phase: seededRandom(i * 29) * Math.PI * 2,
+      });
+    }
+    return pts;
+  }, []);
+
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+
+  useFrame((state, rawDelta) => {
+    const delta = Math.min(rawDelta, 0.05);
+    const t = state.clock.elapsedTime;
+
+    // Continuous horizontal glide passing right across the front of the Christmas Tree!
+    const cycleDuration = 15;
+    const progress = (t % cycleDuration) / cycleDuration;
+    const sleighX = -11.5 + progress * 23.0;
+    const sleighY = 5.65 + Math.sin(progress * Math.PI * 2) * 0.28;
+    const sleighZ = 2.65 + Math.sin(progress * Math.PI) * 0.45;
+
+    if (sleighGroupRef.current) {
+      sleighGroupRef.current.position.set(sleighX, sleighY, sleighZ);
+      sleighGroupRef.current.rotation.z = Math.cos(progress * Math.PI * 2) * 0.05;
+    }
+
+    // Drop a wrapped 3D gift onto the Christmas Tree every 3.0 seconds
+    dropTimerRef.current += delta;
+    if (dropTimerRef.current >= 3.0) {
+      dropTimerRef.current -= 3.0;
+      const idx = nextPoolIdxRef.current % giftPoolSize;
+      nextPoolIdxRef.current++;
+
+      const g = giftStates.current[idx];
+      const targetAngle = Math.random() * Math.PI * 2;
+      const targetY = 1.15 + Math.random() * 4.4;
+      const targetR = getTreeRadiusAtY(targetY) + 0.12;
+      const targetX = Math.cos(targetAngle) * targetR;
+      const targetZ = Math.sin(targetAngle) * targetR;
+
+      const startX = THREE.MathUtils.clamp(sleighX * 0.45, -3.2, 3.2);
+      const startY = sleighY - 0.25;
+      const startZ = THREE.MathUtils.clamp(sleighZ * 0.45, -2.0, 2.0);
+      const fallTime = 1.75;
+
+      g.active = true;
+      g.landed = false;
+      g.age = 0;
+      g.targetY = targetY;
+      g.pos.set(startX, startY, startZ);
+      g.vel.set(
+        (targetX - startX) / fallTime,
+        ((targetY - startY + 0.5 * 3.8 * fallTime * fallTime) / fallTime) * -0.15,
+        (targetZ - startZ) / fallTime
+      );
+      g.rot.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+      g.rotSpeed.set(2.2 + Math.random() * 2, 2.5 + Math.random() * 2, 1.8 + Math.random() * 2);
+    }
+
+    // Update falling & landed gifts
+    for (let i = 0; i < giftPoolSize; i++) {
+      const g = giftStates.current[i];
+      const obj = giftGroupRefs.current[i];
+      if (!obj) continue;
+
+      if (!g.active) {
+        obj.visible = false;
+        continue;
+      }
+
+      obj.visible = true;
+      g.age += delta;
+
+      if (!g.landed) {
+        g.vel.y -= 3.8 * delta;
+        g.pos.addScaledVector(g.vel, delta);
+        g.rot.x += g.rotSpeed.x * delta;
+        g.rot.y += g.rotSpeed.y * delta;
+        g.rot.z += g.rotSpeed.z * delta;
+
+        if (g.pos.y <= g.targetY) {
+          g.pos.y = g.targetY;
+          g.landed = true;
+          g.rot.set(0, g.rot.y, 0);
+        }
+      }
+
+      const lifeMax = 11.5;
+      let s = 1;
+      if (g.age < 0.25) s = g.age / 0.25;
+      else if (g.age > lifeMax - 1.2) s = Math.max(0, (lifeMax - g.age) / 1.2);
+      if (g.age >= lifeMax) {
+        g.active = false;
+      }
+
+      obj.position.copy(g.pos);
+      obj.rotation.copy(g.rot);
+      obj.scale.setScalar(s);
+    }
+
+    const mesh = trailRef.current;
+    if (mesh) {
+      for (let i = 0; i < trailPoints.length; i++) {
+        const pt = trailPoints[i];
+        const twinkle = 0.55 + 0.45 * Math.sin(t * 3.1 + pt.phase);
+        dummy.position.copy(pt.pos);
+        dummy.scale.setScalar(pt.scale * twinkle);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  });
+
+  return (
+    <group>
+      <instancedMesh ref={trailRef} args={[undefined, undefined, trailCount]}>
+        <octahedronGeometry args={[1, 0]} />
+        <meshBasicMaterial color="#FFF4CC" toneMapped={false} />
+      </instancedMesh>
+
+      {/* Full 3D Animated Santa, Ornate Sleigh & Prancing Reindeer */}
+      <group ref={sleighGroupRef} position={[0, 8.4, -1.6]}>
+        <OrnateSantaSleigh3D />
+      </group>
+
+      {/* Pooled 3D Wrapped Gifts Dropped by Santa Every 3 Seconds */}
+      {Array.from({ length: giftPoolSize }).map((_, idx) => {
+        const boxColor = DROPPED_GIFT_COLORS[idx % DROPPED_GIFT_COLORS.length];
+        return (
+          <group
+            key={idx}
+            ref={(el) => {
+              giftGroupRefs.current[idx] = el;
+            }}
+            visible={false}
+          >
+            <RoundedBox args={[0.26, 0.24, 0.26]} radius={0.03} smoothness={2} castShadow>
+              <meshStandardMaterial
+                color={boxColor}
+                emissive={boxColor}
+                emissiveIntensity={0.35}
+                roughness={0.35}
+                metalness={0.25}
+              />
+            </RoundedBox>
+            <mesh>
+              <boxGeometry args={[0.275, 0.255, 0.045]} />
+              <meshStandardMaterial color="#FFE08A" metalness={0.85} roughness={0.2} />
+            </mesh>
+            <mesh>
+              <boxGeometry args={[0.045, 0.255, 0.275]} />
+              <meshStandardMaterial color="#FFE08A" metalness={0.85} roughness={0.2} />
+            </mesh>
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
+/**
+ * Sculpted Alpine Lake Basin Terrain:
+ * - Central snow-blanketed island (r < 3.5) rising gently above the lake for the Christmas Tree
+ * - Depressed turquoise lake basin (3.6 < r < 8.5)
+ * - Rising snowy alpine mountain slopes (r > 8.6) thickly carpeted with snow-laden spruces
+ */
+function getTerrainHeightAt(x: number, z: number): number {
+  const dist = Math.hypot(x, z);
+
+  // Central island plateau for the Christmas Tree & gifts
+  if (dist < 3.15) {
+    return 0.02 + (1 - dist / 3.15) * 0.06;
+  }
+
+  // Smooth drop from island shoreline into the lake bed
+  const islandDrop = 1 - THREE.MathUtils.smoothstep(dist, 3.15, 4.1);
+  // Lake basin rises smoothly back up to snowy shoreline around r = 8.4..10.2
+  const shoreRise = THREE.MathUtils.smoothstep(dist, 7.6, 10.6);
+
+  // Alpine mountain ridge rising steeply behind & flanking the lake (like the reference photo)
+  const mountainSlope =
+    THREE.MathUtils.smoothstep(dist, 10.2, 24.0) *
+    (z < 2 ? 5.6 + Math.max(0, -z) * 0.24 : 2.6);
+
+  const undulation =
+    (Math.sin(x * 0.24 + 0.5) * Math.cos(z * 0.22 - 0.3) * 1.05 +
+      Math.sin(x * 0.48 - z * 0.38) * 0.42) *
+    shoreRise;
+
+  const lakeBedY = -0.72 * (1 - islandDrop) * (1 - shoreRise);
+  return lakeBedY + shoreRise * 0.42 + mountainSlope + undulation;
+}
+
+function SculptedSnowTerrain() {
+  const terrainGeo = useMemo(() => {
+    const geo = new THREE.PlaneGeometry(56, 56, 88, 88);
+    geo.rotateX(-Math.PI / 2);
+
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    const colors = new Float32Array(pos.count * 3);
+
+    const snowPeak = new THREE.Color('#F2F8FF');
+    const snowMid = new THREE.Color('#CFE4FA');
+    const shoreRock = new THREE.Color('#3B4B5E');
+    const lakeBedColor = new THREE.Color('#0B3C4E');
+    const tmpColor = new THREE.Color();
+
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      const y = getTerrainHeightAt(x, z);
+      pos.setY(i, y);
+
+      if (y < -0.22) {
+        tmpColor.copy(lakeBedColor);
+      } else if (y < -0.02) {
+        tmpColor.copy(shoreRock).lerp(snowMid, (y + 0.22) / 0.2);
+      } else {
+        const h = THREE.MathUtils.clamp(y / 5.5, 0, 1);
+        tmpColor.copy(snowMid).lerp(snowPeak, 0.35 + h * 0.65);
+      }
+
+      colors[i * 3] = tmpColor.r;
+      colors[i * 3 + 1] = tmpColor.g;
+      colors[i * 3 + 2] = tmpColor.b;
+    }
+
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.computeVertexNormals();
+    return geo;
+  }, []);
+
+  return (
+    <mesh geometry={terrainGeo} receiveShadow>
+      <meshStandardMaterial vertexColors roughness={0.86} metalness={0.04} />
+    </mesh>
+  );
+}
+
+/**
+ * Twinkling snow-crystal glints scattered across the winter ground.
+ */
+function SnowSurfaceSparkles() {
+  const glowTex = useMemo(() => createStarGlowTexture(), []);
+  const pointsRef = useRef<THREE.Points>(null);
+
+  const geometry = useMemo(() => {
+    const count = 140;
+    const pos = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const angle = seededRandom(i * 11 + 1) * Math.PI * 2;
+      const dist = 2.6 + seededRandom(i * 11 + 2) * 13.5;
+      pos[i * 3] = Math.cos(angle) * dist;
+      pos[i * 3 + 1] = 0.08 + seededRandom(i * 11 + 3) * 0.18;
+      pos[i * 3 + 2] = Math.sin(angle) * dist;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    return geo;
+  }, []);
+
+  useFrame((state) => {
+    if (!pointsRef.current) return;
+    const mat = pointsRef.current.material as THREE.PointsMaterial;
+    mat.opacity = 0.45 + Math.sin(state.clock.elapsedTime * 2.3) * 0.22;
+  });
+
+  return (
+    <points ref={pointsRef} geometry={geometry}>
+      <pointsMaterial
+        map={glowTex}
+        size={0.22}
+        sizeAttenuation
+        transparent
+        opacity={0.55}
+        depthWrite={false}
+        blending={THREE.AdditiveBlending}
+        color="#E6F4FF"
+        toneMapped={false}
+      />
+    </points>
+  );
+}
+
+/**
+ * Ornate Victorian shepherd's-hook street lamp (curved TubeGeometry arm + Lathe teardrop lantern).
+ */
+function VintageLampPost({ position, flipX = false }: { position: [number, number, number]; flipX?: boolean }) {
+  const glowTex = useMemo(() => createStarGlowTexture(), []);
+
+  const hookGeo = useMemo(() => {
+    const dir = flipX ? -1 : 1;
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 2.75, 0),
+      new THREE.Vector3(0, 3.45, 0),
+      new THREE.Vector3(dir * 0.28, 3.68, 0),
+      new THREE.Vector3(dir * 0.56, 3.42, 0),
+      new THREE.Vector3(dir * 0.56, 3.24, 0),
+    ]);
+    return new THREE.TubeGeometry(curve, 24, 0.036, 8, false);
+  }, [flipX]);
+
+  const lanternGeo = useMemo(() => {
+    const pts = [
+      new THREE.Vector2(0.0, -0.24),
+      new THREE.Vector2(0.11, -0.16),
+      new THREE.Vector2(0.18, 0.02),
+      new THREE.Vector2(0.14, 0.18),
+      new THREE.Vector2(0.0, 0.24),
+    ];
+    return new THREE.LatheGeometry(pts, 16);
+  }, []);
+
+  const lanternX = flipX ? -0.56 : 0.56;
+
+  return (
+    <group position={position}>
+      {/* Tapered sculpted iron post */}
+      <mesh position={[0, 0.2, 0]} castShadow>
+        <cylinderGeometry args={[0.12, 0.2, 0.4, 14]} />
+        <meshStandardMaterial color="#141C2B" metalness={0.85} roughness={0.3} />
+      </mesh>
+      <mesh position={[0, 1.55, 0]} castShadow>
+        <cylinderGeometry args={[0.045, 0.08, 2.5, 14]} />
+        <meshStandardMaterial color="#172030" metalness={0.85} roughness={0.3} />
+      </mesh>
+      {/* Curved shepherd's hook arm */}
+      <mesh geometry={hookGeo} castShadow>
+        <meshStandardMaterial color="#172030" metalness={0.85} roughness={0.3} />
+      </mesh>
+      {/* Holiday crimson ribbon bow */}
+      <mesh position={[0, 2.35, 0]}>
+        <torusGeometry args={[0.09, 0.024, 8, 18]} />
+        <meshStandardMaterial color="#B81424" roughness={0.48} />
+      </mesh>
+      {/* Hanging teardrop glass lantern */}
+      <mesh geometry={lanternGeo} position={[lanternX, 3.04, 0]}>
+        <meshBasicMaterial color="#FFE4A3" toneMapped={false} />
+      </mesh>
+      <sprite position={[lanternX, 3.04, 0]} scale={[1.9, 1.9, 1]}>
+        <spriteMaterial
+          map={glowTex}
+          color="#FFD684"
+          transparent
+          opacity={0.78}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+          toneMapped={false}
+        />
+      </sprite>
+      <pointLight position={[lanternX, 3.0, 0]} color="#FFC870" intensity={2.2} distance={8.5} decay={2} />
+    </group>
+  );
+}
+
+/**
+ * Gentle animated wisps of warm cozy smoke curling from a cottage chimney.
+ */
+function ChimneySmoke({ position }: { position: [number, number, number] }) {
+  const groupRef = useRef<THREE.Group>(null);
+  const puffCount = 6;
+
+  useFrame((state) => {
+    const g = groupRef.current;
+    if (!g) return;
+    const t = state.clock.elapsedTime;
+    g.children.forEach((child, idx) => {
+      const cycle = (t * 0.24 + idx / puffCount) % 1;
+      child.position.set(
+        Math.sin(t * 0.7 + idx) * 0.22 * cycle + cycle * 0.35,
+        cycle * 2.1,
+        Math.cos(t * 0.5 + idx) * 0.15 * cycle
+      );
+      const s = 0.12 + cycle * 0.34;
+      child.scale.setScalar(s);
+      const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+      mat.opacity = Math.sin(cycle * Math.PI) * 0.26;
+    });
+  });
+
+  return (
+    <group ref={groupRef} position={position}>
+      {Array.from({ length: puffCount }).map((_, idx) => (
+        <mesh key={idx}>
+          <sphereGeometry args={[1, 10, 10]} />
+          <meshBasicMaterial color="#DCEBFF" transparent opacity={0.2} depthWrite={false} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+/**
+ * Helper to create a storybook extruded gabled roof with thick, softly rounded snow eaves.
+ */
+function createGabledSnowRoofGeometry(width: number, height: number, depth: number) {
+  const shape = new THREE.Shape();
+  const hw = width / 2;
+  shape.moveTo(-hw, 0);
+  shape.quadraticCurveTo(-hw * 0.5, height * 0.52, 0, height);
+  shape.quadraticCurveTo(hw * 0.5, height * 0.52, hw, 0);
+  shape.lineTo(hw - 0.14, -0.1);
+  shape.quadraticCurveTo(0, height * 0.75, -hw + 0.14, -0.1);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelThickness: 0.12,
+    bevelSize: 0.1,
+    bevelSegments: 4,
+  });
+  geo.center();
+  return geo;
+}
+
+/**
+ * Procedural weathered timber log-wall texture for rustic Nordic log cabins.
+ */
+function createLogCabinTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    ctx.fillStyle = '#2B221D';
+    ctx.fillRect(0, 0, size, size);
+
+    const logCount = 10;
+    const logH = size / logCount;
+    for (let i = 0; i < logCount; i++) {
+      const y = i * logH;
+      const grad = ctx.createLinearGradient(0, y, 0, y + logH);
+      grad.addColorStop(0.0, '#1D1714');
+      grad.addColorStop(0.22, '#59483D');
+      grad.addColorStop(0.5, '#6B594D');
+      grad.addColorStop(0.82, '#3D3028');
+      grad.addColorStop(1.0, '#1A1411');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, y, size, logH);
+
+      // Subtle frosted snow chinking between timber logs
+      ctx.fillStyle = 'rgba(215, 232, 248, 0.28)';
+      ctx.fillRect(0, y + logH - 2, size, 1.8);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Procedural warm multi-paned cabin window texture with dark wooden mullions.
+ */
+function createCabinWindowTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    const grad = ctx.createRadialGradient(size / 2, size / 2, 8, size / 2, size / 2, size * 0.72);
+    grad.addColorStop(0, '#FFF8D4');
+    grad.addColorStop(0.55, '#FFCF70');
+    grad.addColorStop(1, '#D9852E');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+
+    // Wooden window frame & 6-pane mullions
+    ctx.strokeStyle = '#2D2018';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(4, 4, size - 8, size - 8);
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(size / 2, 0);
+    ctx.lineTo(size / 2, size);
+    ctx.moveTo(0, size / 3);
+    ctx.lineTo(size, size / 3);
+    ctx.moveTo(0, (size * 2) / 3);
+    ctx.lineTo(size, (size * 2) / 3);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Rustic Snow-Covered Nordic Log Cabin matching the user's aurora painting:
+ * timber log walls, covered front porch with pillars, railings & steps,
+ * thick snow-blanketed gabled roof + central dormer peak, hanging icicles,
+ * warm multi-paned windows, porch lantern, and stone chimney with rising smoke.
+ */
+function NordicLogCabin({
+  position,
+  rotationY = 0,
+  scale = 1,
+}: {
+  position: [number, number, number];
+  rotationY?: number;
+  scale?: number;
+}) {
+  const logTex = useMemo(() => createLogCabinTexture(), []);
+  const winTex = useMemo(() => createCabinWindowTexture(), []);
+  const mainRoofGeo = useMemo(() => createGabledSnowRoofGeometry(4.2, 1.55, 3.6), []);
+  const dormerRoofGeo = useMemo(() => createGabledSnowRoofGeometry(1.55, 0.82, 1.45), []);
+
+  const icicleXs = useMemo(() => [-1.85, -1.45, -1.05, -0.65, -0.25, 0.25, 0.65, 1.05, 1.45, 1.85], []);
+
+  return (
+    <group position={position} rotation={[0, rotationY, 0]} scale={scale}>
+      {/* Stone foundation */}
+      <RoundedBox args={[3.5, 0.36, 3.3]} radius={0.06} smoothness={2} position={[0, 0.18, 0]} receiveShadow>
+        <meshStandardMaterial color="#3A4252" roughness={0.88} />
+      </RoundedBox>
+
+      {/* Main Timber Log Cabin Body */}
+      <RoundedBox args={[3.35, 1.95, 2.35]} radius={0.08} smoothness={3} position={[0, 1.32, -0.35]} castShadow receiveShadow>
+        <meshStandardMaterial map={logTex} roughness={0.85} />
+      </RoundedBox>
+
+      {/* Interlocking protruding corner log ends */}
+      {[-1.72, 1.72].map((cx, cIdx) =>
+        [0.55, 0.92, 1.29, 1.66, 2.02].map((cy, yIdx) => (
+          <mesh key={`${cIdx}-${yIdx}`} position={[cx, cy, 0.8]} rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.09, 0.09, 0.22, 8]} />
+            <meshStandardMaterial color="#4D3D33" roughness={0.88} />
+          </mesh>
+        ))
+      )}
+
+      {/* Thick Snow-Blanketed Gabled Main Roof overhanging the front porch */}
+      <mesh geometry={mainRoofGeo} position={[0, 2.9, 0.05]} castShadow>
+        <meshStandardMaterial color="#ECF5FF" roughness={0.62} />
+      </mesh>
+
+      {/* Central Gable Dormer Peak above Porch */}
+      <mesh geometry={dormerRoofGeo} position={[0, 2.92, 1.22]} rotation={[0, Math.PI / 2, 0]}>
+        <meshStandardMaterial color="#F2F8FF" roughness={0.6} />
+      </mesh>
+      {/* Glowing Attic Window inside Dormer Peak */}
+      <mesh position={[0, 2.75, 1.56]}>
+        <planeGeometry args={[0.42, 0.42]} />
+        <meshBasicMaterial map={winTex} toneMapped={false} />
+      </mesh>
+
+      {/* Hanging Icicles along front roof eaves */}
+      {icicleXs.map((ix, idx) => (
+        <mesh key={idx} position={[ix, 2.05, 1.82]} rotation={[Math.PI, 0, 0]}>
+          <coneGeometry args={[0.032, 0.24 + (idx % 3) * 0.08, 6]} />
+          <meshStandardMaterial color="#DDF0FF" roughness={0.18} metalness={0.2} transparent opacity={0.88} />
+        </mesh>
+      ))}
+
+      {/* Covered Front Timber Porch Deck, Pillars, Railings & Steps */}
+      <RoundedBox args={[3.45, 0.14, 1.1]} radius={0.04} smoothness={2} position={[0, 0.36, 1.32]} receiveShadow>
+        <meshStandardMaterial color="#4A3A30" roughness={0.85} />
+      </RoundedBox>
+      {/* 4 Timber Porch Pillars */}
+      {[-1.55, -0.58, 0.58, 1.55].map((px, idx) => (
+        <mesh key={idx} position={[px, 1.28, 1.72]} castShadow>
+          <cylinderGeometry args={[0.065, 0.075, 1.8, 10]} />
+          <meshStandardMaterial color="#46362C" roughness={0.86} />
+        </mesh>
+      ))}
+      {/* Left & Right Porch Railings */}
+      {[-1.06, 1.06].map((rx, idx) => (
+        <mesh key={idx} position={[rx, 0.85, 1.72]}>
+          <boxGeometry args={[0.98, 0.07, 0.07]} />
+          <meshStandardMaterial color="#59463A" roughness={0.82} />
+        </mesh>
+      ))}
+      {/* Front Wooden Steps leading down to the snow */}
+      {[0, 1, 2].map((step) => (
+        <RoundedBox
+          key={step}
+          args={[1.05, 0.1, 0.26]}
+          radius={0.02}
+          smoothness={2}
+          position={[0, 0.3 - step * 0.11, 1.9 + step * 0.22]}
+        >
+          <meshStandardMaterial color="#58473C" roughness={0.84} />
+        </RoundedBox>
+      ))}
+
+      {/* Front Door + Two Warm Multi-Paned Glowing Windows */}
+      <mesh position={[0, 1.08, 0.84]}>
+        <planeGeometry args={[0.62, 1.25]} />
+        <meshStandardMaterial color="#382419" roughness={0.8} />
+      </mesh>
+      {[-0.95, 0.95].map((wx, idx) => (
+        <mesh key={idx} position={[wx, 1.24, 0.84]}>
+          <planeGeometry args={[0.74, 0.68]} />
+          <meshBasicMaterial map={winTex} toneMapped={false} />
+        </mesh>
+      ))}
+      {/* Warm Porch Lantern casting golden glow on steps & snow */}
+      <mesh position={[0.42, 1.48, 0.9]}>
+        <sphereGeometry args={[0.075, 10, 10]} />
+        <meshBasicMaterial color="#FFF0B8" toneMapped={false} />
+      </mesh>
+      <pointLight position={[0, 1.45, 1.6]} color="#FFBE66" intensity={2.4} distance={7.5} decay={2} />
+
+      {/* Rustic Stone Chimney + Gentle Rising Woodsmoke */}
+      <RoundedBox args={[0.48, 1.35, 0.48]} radius={0.06} smoothness={2} position={[-1.18, 3.25, -0.45]}>
+        <meshStandardMaterial color="#4B5260" roughness={0.9} />
+      </RoundedBox>
+      <ChimneySmoke position={[-1.18, 3.98, -0.45]} />
+    </group>
+  );
+}
+
+/**
+ * Procedural photographic feathery Snow-Laden Alpine Spruce texture (256x512)
+ * matching the tall slender frost-blanketed alpine trees in the user's photo.
+ */
+function createAlpineSpruceTexture(): THREE.CanvasTexture {
+  const w = 256;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    ctx.clearRect(0, 0, w, h);
+    const cx = w / 2;
+
+    // Slender dark timber trunk
+    ctx.strokeStyle = '#1E1A18';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(cx, h * 0.98);
+    ctx.lineTo(cx, h * 0.08);
+    ctx.stroke();
+
+    // 26 organic drooping feathery whorls from bottom to spire tip
+    const layers = 26;
+    for (let i = 0; i < layers; i++) {
+      const t = i / (layers - 1); // 0 bottom, 1 top
+      const y = h * (0.93 - t * 0.88);
+      const maxSpan = (1 - Math.pow(t, 0.85)) * (w * 0.44) + 8;
+
+      for (const side of [-1, 1]) {
+        const subBranches = 3;
+        for (let b = 0; b < subBranches; b++) {
+          const span = maxSpan * (0.65 + b * 0.18) * (0.85 + seededRandom(i * 19 + b * 7 + (side > 0 ? 1 : 0)) * 0.3);
+          const droop = 10 + (1 - t) * 18;
+          const endX = cx + side * span;
+          const endY = y + droop;
+
+          // Dark evergreen pine needles underneath
+          ctx.strokeStyle = i % 2 === 0 ? '#152B28' : '#1E3A36';
+          ctx.lineWidth = 5.5 - t * 2.5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(cx, y + 3);
+          ctx.quadraticCurveTo(cx + side * span * 0.55, y + droop * 0.35 + 4, endX, endY + 4);
+          ctx.stroke();
+
+          // Fluffy heavy white-silver snow blanket resting on top of each bough
+          ctx.strokeStyle = b === 2 ? '#F4F9FF' : '#DCEBFB';
+          ctx.lineWidth = 6.2 - t * 2.8;
+          ctx.beginPath();
+          ctx.moveTo(cx, y - 1);
+          ctx.quadraticCurveTo(cx + side * span * 0.52, y + droop * 0.28 - 2, endX, endY - 1);
+          ctx.stroke();
+
+          // Feathery snow-frosted needle tufts along branch
+          const tufts = Math.max(3, Math.floor(span / 14));
+          for (let k = 1; k <= tufts; k++) {
+            const kt = k / tufts;
+            const tx = cx + side * span * kt;
+            const ty = y + droop * kt * kt;
+            ctx.fillStyle = k % 2 === 0 ? 'rgba(242, 248, 255, 0.94)' : 'rgba(205, 226, 245, 0.9)';
+            ctx.beginPath();
+            ctx.arc(tx, ty, 3.8 + (1 - t) * 3.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+    }
+
+    // Slender frost-tipped alpine spire top
+    ctx.fillStyle = '#F2F8FF';
+    ctx.beginPath();
+    ctx.arc(cx, h * 0.045, 7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Dense 84-tree Feathery Snow-Laden Alpine Spruce Forest climbing the snowy mountain
+ * slopes around the lake (3-plane crossed InstancedMesh — zero blocky cones, 60 FPS!).
+ */
+function AlpineSnowForest() {
+  const spruceTex = useMemo(() => createAlpineSpruceTexture(), []);
+  const meshRef = useRef<THREE.InstancedMesh>(null);
+
+  const trees = useMemo(() => {
+    const list: Array<{ x: number; y: number; z: number; h: number; w: number; rotY: number }> = [];
+    const total = 84;
+
+    for (let i = 0; i < total; i++) {
+      const r1 = seededRandom(i * 23 + 1);
+      const r2 = seededRandom(i * 23 + 2);
+      const r3 = seededRandom(i * 23 + 3);
+
+      const angle = (i / total) * Math.PI * 2 + (r1 - 0.5) * 0.25;
+      const radius = 9.4 + r2 * 14.5;
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
+
+      // Keep clear panoramic sightline from front camera & around cabins
+      if (z > 6.8 && Math.abs(x) < 5.2) continue;
+      if (Math.hypot(x + 8.8, z + 7.6) < 3.6) continue;
+      if (Math.hypot(x - 8.6, z + 7.8) < 3.6) continue;
+
+      const groundY = getTerrainHeightAt(x, z);
+      const h = 4.6 + r3 * 4.4;
+      const w = h * (0.44 + r1 * 0.14);
+      list.push({ x, y: groundY - 0.25, z, h, w, rotY: r1 * Math.PI });
+    }
+    return list;
+  }, []);
+
+  const totalPlanes = trees.length * 3;
+
+  useEffect(() => {
+    const mesh = meshRef.current;
+    if (!mesh) return;
+    const dummy = new THREE.Object3D();
+    let idx = 0;
+
+    for (const t of trees) {
+      for (let p = 0; p < 3; p++) {
+        dummy.position.set(t.x, t.y + t.h / 2, t.z);
+        dummy.rotation.set(0, t.rotY + (p * Math.PI) / 3, 0);
+        dummy.scale.set(t.w, t.h, 1);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(idx++, dummy.matrix);
+      }
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  }, [trees]);
+
+  return (
+    <instancedMesh ref={meshRef} args={[undefined, undefined, totalPlanes]}>
+      <planeGeometry args={[1, 1]} />
+      <meshStandardMaterial
+        map={spruceTex}
+        alphaTest={0.32}
+        side={THREE.DoubleSide}
+        roughness={0.85}
+        metalness={0.03}
+      />
+    </instancedMesh>
+  );
+}
+
+/**
+ * Crystal Turquoise-Sapphire Alpine Mirror Lake surrounding the central Christmas Tree island
+ * with real-time reflections of the tree, snowy forest, cabins & aurora sky.
+ */
+function AlpineMirrorLake() {
+  const islandRocks = useMemo(() => {
+    const rocks: Array<{ pos: [number, number, number]; scale: [number, number, number]; rot: number }> = [];
+    const count = 26;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + seededRandom(i * 11) * 0.15;
+      // Leave small gap where the wooden boardwalk meets the island
+      if (a > 0.25 && a < 0.65) continue;
+      const r = 3.25 + seededRandom(i * 13) * 0.35;
+      rocks.push({
+        pos: [Math.cos(a) * r, -0.14, Math.sin(a) * r],
+        scale: [0.32 + seededRandom(i * 7) * 0.34, 0.22 + seededRandom(i * 5) * 0.2, 0.3 + seededRandom(i * 3) * 0.3],
+        rot: seededRandom(i * 17) * Math.PI,
+      });
+    }
+    return rocks;
+  }, []);
+
+  return (
+    <group>
+      {/* Reflective Crystal Turquoise-Sapphire Alpine Water Surface */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.18, 0]}>
+        <circleGeometry args={[10.8, 64]} />
+        <MeshReflectorMaterial
+          blur={[240, 80]}
+          resolution={512}
+          mixBlur={0.9}
+          mixStrength={1.65}
+          roughness={0.22}
+          depthScale={0.4}
+          minDepthThreshold={0.4}
+          maxDepthThreshold={1.4}
+          color="#16697F"
+          metalness={0.45}
+          mirror={0.78}
+        />
+      </mesh>
+
+      {/* Smooth Wet River Boulders & Snow Caps rimming the Central Island */}
+      {islandRocks.map((rock, idx) => (
+        <group key={idx} position={rock.pos} rotation={[0, rock.rot, 0]}>
+          <mesh scale={rock.scale} receiveShadow>
+            <dodecahedronGeometry args={[1, 1]} />
+            <meshStandardMaterial color="#27323F" roughness={0.65} metalness={0.18} />
+          </mesh>
+          <mesh position={[0, rock.scale[1] * 0.55, 0]} scale={[rock.scale[0] * 0.78, rock.scale[1] * 0.45, rock.scale[2] * 0.78]}>
+            <sphereGeometry args={[1, 10, 8]} />
+            <meshStandardMaterial color="#EAF5FF" roughness={0.8} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/**
+ * Curved Wooden Lakeside Boardwalk Bridge with timber railings & warm mini lanterns
+ * connecting the right-front snowy shore across the turquoise lake to the Christmas Tree island.
+ */
+function LakesideBoardwalk() {
+  const { planks, posts } = useMemo(() => {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(3.05, 0.04, 1.45),
+      new THREE.Vector3(4.95, 0.14, 2.35),
+      new THREE.Vector3(6.85, 0.16, 3.65),
+      new THREE.Vector3(8.75, 0.12, 5.25),
+    ]);
+
+    const plankList: Array<{ pos: THREE.Vector3; rotY: number }> = [];
+    const postList: Array<{ left: THREE.Vector3; right: THREE.Vector3; hasLantern: boolean }> = [];
+
+    const plankCount = 26;
+    for (let i = 0; i <= plankCount; i++) {
+      const t = i / plankCount;
+      const pt = curve.getPoint(t);
+      const tangent = curve.getTangent(t);
+      const rotY = Math.atan2(tangent.x, tangent.z);
+      plankList.push({ pos: pt, rotY });
+
+      if (i % 5 === 0) {
+        const normal = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+        postList.push({
+          left: pt.clone().addScaledVector(normal, 0.58),
+          right: pt.clone().addScaledVector(normal, -0.58),
+          hasLantern: i % 10 === 0,
+        });
+      }
+    }
+
+    return { planks: plankList, posts: postList };
+  }, []);
+
+  return (
+    <group>
+      {/* Snow-dusted wooden deck planks */}
+      {planks.map((p, idx) => (
+        <RoundedBox
+          key={idx}
+          args={[1.25, 0.08, 0.24]}
+          radius={0.015}
+          smoothness={2}
+          position={p.pos}
+          rotation={[0, p.rotY, 0]}
+          castShadow
+          receiveShadow
+        >
+          <meshStandardMaterial color={idx % 3 === 0 ? '#6A4E3B' : '#583E2E'} roughness={0.85} />
+        </RoundedBox>
+      ))}
+
+      {/* Timber railing posts & glowing warm bridge lanterns */}
+      {posts.map((pair, idx) => (
+        <group key={idx}>
+          {[pair.left, pair.right].map((pos, sIdx) => (
+            <group key={sIdx} position={pos}>
+              <mesh position={[0, 0.32, 0]} castShadow>
+                <cylinderGeometry args={[0.04, 0.048, 0.92, 8]} />
+                <meshStandardMaterial color="#463123" roughness={0.85} />
+              </mesh>
+              {pair.hasLantern && (
+                <mesh position={[0, 0.82, 0]}>
+                  <sphereGeometry args={[0.06, 8, 8]} />
+                  <meshBasicMaterial color="#FFE294" toneMapped={false} />
+                </mesh>
+              )}
+            </group>
+          ))}
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/**
+ * Cute expressive Snowman with top hat, crimson scarf, coal eyes, rosy cheeks,
+ * twig arms, glowing hand lantern & gentle happy sway.
+ */
+function CuteSnowman({ position }: { position: [number, number, number] }) {
+  const snowmanRef = useRef<THREE.Group>(null);
+
+  useFrame((state) => {
+    if (snowmanRef.current) {
+      snowmanRef.current.rotation.z = Math.sin(state.clock.elapsedTime * 1.4) * 0.04;
+    }
+  });
+
+  return (
+    <group ref={snowmanRef} position={position} rotation={[0, -0.25, 0]}>
+      <mesh position={[0, 0.42, 0]} castShadow>
+        <sphereGeometry args={[0.45, 20, 20]} />
+        <meshStandardMaterial color="#EEF6FF" roughness={0.75} />
+      </mesh>
+      <mesh position={[0, 1.02, 0]} castShadow>
+        <sphereGeometry args={[0.32, 20, 20]} />
+        <meshStandardMaterial color="#F2F8FF" roughness={0.75} />
+      </mesh>
+      <mesh position={[0, 1.48, 0]} castShadow>
+        <sphereGeometry args={[0.22, 20, 20]} />
+        <meshStandardMaterial color="#F7FBFF" roughness={0.75} />
+      </mesh>
+      {[0.92, 1.06, 1.18].map((by, idx) => (
+        <mesh key={idx} position={[0, by, 0.31]}>
+          <sphereGeometry args={[0.032, 8, 8]} />
+          <meshStandardMaterial color="#141A26" />
+        </mesh>
+      ))}
+      {[-0.075, 0.075].map((ex, idx) => (
+        <mesh key={idx} position={[ex, 1.54, 0.195]}>
+          <sphereGeometry args={[0.025, 8, 8]} />
+          <meshStandardMaterial color="#121824" />
+        </mesh>
+      ))}
+      {[-0.11, 0.11].map((cx, idx) => (
+        <mesh key={idx} position={[cx, 1.46, 0.19]}>
+          <sphereGeometry args={[0.03, 8, 8]} />
+          <meshStandardMaterial color="#FF96A4" roughness={0.8} />
+        </mesh>
+      ))}
+      <mesh position={[0, 1.28, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.21, 0.055, 10, 18]} />
+        <meshStandardMaterial color="#C92A42" roughness={0.7} />
+      </mesh>
+      <mesh position={[-0.36, 1.08, 0]} rotation={[0, 0, 0.65]}>
+        <cylinderGeometry args={[0.018, 0.024, 0.42, 6]} />
+        <meshStandardMaterial color="#4A2E1A" roughness={0.9} />
+      </mesh>
+      <mesh position={[0.36, 1.1, 0.05]} rotation={[0, 0, -0.58]}>
+        <cylinderGeometry args={[0.018, 0.024, 0.44, 6]} />
+        <meshStandardMaterial color="#4A2E1A" roughness={0.9} />
+      </mesh>
+      <mesh position={[0.52, 1.08, 0.12]}>
+        <sphereGeometry args={[0.068, 12, 12]} />
+        <meshBasicMaterial color="#FFE294" toneMapped={false} />
+      </mesh>
+      <mesh position={[0, 1.68, 0]}>
+        <cylinderGeometry args={[0.24, 0.24, 0.04, 18]} />
+        <meshStandardMaterial color="#121A2B" roughness={0.6} />
+      </mesh>
+      <mesh position={[0, 1.84, 0]}>
+        <cylinderGeometry args={[0.15, 0.16, 0.3, 18]} />
+        <meshStandardMaterial color="#121A2B" roughness={0.6} />
+      </mesh>
+      <mesh position={[0, 1.48, 0.24]} rotation={[Math.PI / 2, 0, 0]}>
+        <coneGeometry args={[0.04, 0.18, 10]} />
+        <meshStandardMaterial color="#FF7A2F" roughness={0.5} />
+      </mesh>
+    </group>
+  );
+}
+
+/**
+ * Sweeping Vietnamese-Christmas-festival overhead fairy-light canopy + colorful
+ * glowing hanging stars draped across the lake and boardwalk (reflecting in the water!).
+ */
+function FestiveLightCanopy() {
+  const bulbsRef = useRef<THREE.InstancedMesh>(null);
+  const starsGroupRef = useRef<THREE.Group>(null);
+  const glowTex = useMemo(() => createStarGlowTexture(), []);
+
+  // 8 dramatic catenary strands spanning between cabins, shores, boardwalk & tree crown
+  const { bulbs, hangingStars } = useMemo(() => {
+    const strands: Array<{ start: THREE.Vector3; end: THREE.Vector3; sag: number; count: number }> = [
+      { start: new THREE.Vector3(-8.8, 4.6, -7.2), end: new THREE.Vector3(0, 6.45, 0), sag: 1.4, count: 28 },
+      { start: new THREE.Vector3(8.6, 4.6, -7.4), end: new THREE.Vector3(0, 6.45, 0), sag: 1.4, count: 28 },
+      { start: new THREE.Vector3(-8.8, 4.4, -7.2), end: new THREE.Vector3(8.6, 4.4, -7.4), sag: 1.8, count: 40 },
+      { start: new THREE.Vector3(-8.6, 4.2, -5.8), end: new THREE.Vector3(-4.2, 4.5, 4.8), sag: 1.5, count: 30 },
+      { start: new THREE.Vector3(8.4, 4.2, -5.8), end: new THREE.Vector3(8.2, 4.3, 5.2), sag: 1.5, count: 30 },
+      { start: new THREE.Vector3(-4.2, 4.5, 4.8), end: new THREE.Vector3(8.2, 4.3, 5.2), sag: 1.5, count: 34 },
+      { start: new THREE.Vector3(0, 6.45, 0), end: new THREE.Vector3(8.2, 4.3, 5.2), sag: 1.35, count: 26 },
+      { start: new THREE.Vector3(0, 6.45, 0), end: new THREE.Vector3(-4.2, 4.5, 4.8), sag: 1.35, count: 26 },
+    ];
+
+    const bulbList: Array<{ pos: THREE.Vector3; color: THREE.Color; phase: number }> = [];
+    const starList: Array<{ pos: THREE.Vector3; color: string; scale: number; phase: number }> = [];
+
+    const warmGold = new THREE.Color('#FFD27A');
+    const warmAmber = new THREE.Color('#FF9F45');
+    const crispWhite = new THREE.Color('#FFF6DC');
+    const starColors = ['#3BF5A2', '#5AA8FF', '#FF4D6D', '#C678FF', '#FFE07A'];
+
+    strands.forEach((s, sIdx) => {
+      for (let i = 0; i < s.count; i++) {
+        const t = i / (s.count - 1);
+        const p = new THREE.Vector3().lerpVectors(s.start, s.end, t);
+        p.y -= Math.sin(t * Math.PI) * s.sag;
+
+        const c = i % 5 === 0 ? crispWhite : i % 3 === 0 ? warmAmber : warmGold;
+        bulbList.push({
+          pos: p,
+          color: c.clone(),
+          phase: sIdx * 1.1 + i * 0.35,
+        });
+
+        // Hang vibrant glowing festival stars along the strands
+        if (i > 3 && i < s.count - 3 && i % 9 === 0) {
+          starList.push({
+            pos: new THREE.Vector3(p.x, p.y - 0.34, p.z),
+            color: starColors[(sIdx + i) % starColors.length],
+            scale: 0.24 + ((sIdx + i) % 3) * 0.05,
+            phase: sIdx * 0.8 + i * 0.5,
+          });
+        }
+      }
+    });
+
+    return { bulbs: bulbList, hangingStars: starList };
+  }, []);
+
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  const tmpColor = useMemo(() => new THREE.Color(), []);
+
+  useFrame((state) => {
+    const t = state.clock.elapsedTime;
+    const mesh = bulbsRef.current;
+    if (mesh) {
+      for (let i = 0; i < bulbs.length; i++) {
+        const b = bulbs[i];
+        const wave = 0.5 + 0.5 * Math.sin(t * 2.8 + b.phase);
+        dummy.position.copy(b.pos);
+        dummy.scale.setScalar(0.042 + wave * 0.02);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+
+        tmpColor.copy(b.color).multiplyScalar(1.2 + wave * 1.3);
+        mesh.setColorAt(i, tmpColor);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
+
+    if (starsGroupRef.current) {
+      starsGroupRef.current.children.forEach((child, idx) => {
+        const st = hangingStars[idx];
+        if (!st) return;
+        child.rotation.y = t * 0.85 + st.phase;
+      });
+    }
+  });
+
+  return (
+    <group>
+      {/* Sweeping Golden Canopy Fairy Lights */}
+      <instancedMesh ref={bulbsRef} args={[undefined, undefined, bulbs.length]}>
+        <sphereGeometry args={[1, 8, 8]} />
+        <meshBasicMaterial toneMapped={false} />
+      </instancedMesh>
+
+      {/* Colorful Glowing Hanging Festival Stars */}
+      <group ref={starsGroupRef}>
+        {hangingStars.map((st, idx) => (
+          <group key={idx} position={st.pos}>
+            <mesh>
+              <octahedronGeometry args={[st.scale * 0.55, 0]} />
+              <meshBasicMaterial color={st.color} toneMapped={false} />
+            </mesh>
+            <sprite scale={[st.scale * 5.2, st.scale * 5.2, 1]}>
+              <spriteMaterial
+                map={glowTex}
+                color={st.color}
+                transparent
+                opacity={0.85}
+                depthWrite={false}
+                blending={THREE.AdditiveBlending}
+                toneMapped={false}
+              />
+            </sprite>
+          </group>
+        ))}
+      </group>
+    </group>
+  );
+}
+
+/**
+ * Row of dazzling emerald-and-white LED-wrapped Christmas trees lining the lakeside
+ * boardwalk & cabins (inspired by the glowing green festival trees in the reference photo).
+ */
+function GlowingLakesideTrees() {
+  const ledsRef = useRef<THREE.InstancedMesh>(null);
+
+  const treeSpecs = useMemo(
+    () => [
+      { pos: [6.4, 0.08, 4.9] as [number, number, number], h: 3.1, r: 0.95 },
+      { pos: [8.4, 0.14, 3.6] as [number, number, number], h: 2.75, r: 0.85 },
+      { pos: [9.8, 0.25, 1.8] as [number, number, number], h: 2.45, r: 0.78 },
+      { pos: [-5.6, 0.22, 4.6] as [number, number, number], h: 2.95, r: 0.9 },
+      { pos: [-7.4, 0.42, -4.6] as [number, number, number], h: 2.8, r: 0.86 },
+      { pos: [7.2, 0.42, -4.8] as [number, number, number], h: 2.75, r: 0.84 },
+    ],
+    []
+  );
+
+  const ledData = useMemo(() => {
+    const list: Array<{ pos: THREE.Vector3; color: THREE.Color; phase: number }> = [];
+    const emerald = new THREE.Color('#2FF596');
+    const brightMint = new THREE.Color('#7BFFBE');
+    const snowWhite = new THREE.Color('#F2FFF8');
+
+    treeSpecs.forEach((tree, tIdx) => {
+      const bulbsPerTree = 64;
+      for (let i = 0; i < bulbsPerTree; i++) {
+        const t = i / (bulbsPerTree - 1);
+        const y = tree.pos[1] + 0.25 + t * (tree.h - 0.3);
+        const radius = (1 - t * 0.92) * tree.r + 0.04;
+        const theta = t * Math.PI * 2 * 6.5 + tIdx * 1.4;
+
+        const c = i % 4 === 0 ? snowWhite : i % 2 === 0 ? brightMint : emerald;
+        list.push({
+          pos: new THREE.Vector3(
+            tree.pos[0] + Math.cos(theta) * radius,
+            y,
+            tree.pos[2] + Math.sin(theta) * radius
+          ),
+          color: c.clone(),
+          phase: tIdx * 1.3 + i * 0.28,
+        });
+      }
+    });
+    return list;
+  }, [treeSpecs]);
+
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  const tmpColor = useMemo(() => new THREE.Color(), []);
+
+  useFrame((state) => {
+    const mesh = ledsRef.current;
+    if (!mesh) return;
+    const t = state.clock.elapsedTime;
+    for (let i = 0; i < ledData.length; i++) {
+      const b = ledData[i];
+      const twinkle = 0.55 + 0.45 * Math.sin(t * 3.2 + b.phase);
+      dummy.position.copy(b.pos);
+      dummy.scale.setScalar(0.038 + twinkle * 0.022);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+
+      tmpColor.copy(b.color).multiplyScalar(1.1 + twinkle * 1.4);
+      mesh.setColorAt(i, tmpColor);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  });
+
+  return (
+    <group>
+      {/* Evergreen silhouettes + glowing white-emerald apex stars */}
+      {treeSpecs.map((tree, idx) => (
+        <group key={idx} position={tree.pos}>
+          <mesh position={[0, tree.h / 2 + 0.12, 0]} castShadow>
+            <coneGeometry args={[tree.r, tree.h, 14]} />
+            <meshStandardMaterial color="#0A2E1E" roughness={0.85} />
+          </mesh>
+          <mesh position={[0, tree.h + 0.22, 0]}>
+            <octahedronGeometry args={[0.14, 0]} />
+            <meshBasicMaterial color="#E6FFF4" toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* 384 Sparkling Emerald & White LED Bulbs */}
+      <instancedMesh ref={ledsRef} args={[undefined, undefined, ledData.length]}>
+        <sphereGeometry args={[1, 8, 8]} />
+        <meshBasicMaterial toneMapped={false} />
+      </instancedMesh>
+    </group>
+  );
+}
+
+/**
+ * Warm glowing wish-lanterns gently bobbing on the turquoise mirror lake.
+ */
+function FloatingLakeLanterns() {
+  const groupRef = useRef<THREE.Group>(null);
+  const lanterns = useMemo(
+    () => [
+      { pos: [-4.6, -0.14, 2.2] as [number, number, number], phase: 0.4 },
+      { pos: [-5.8, -0.14, -1.5] as [number, number, number], phase: 1.8 },
+      { pos: [-2.4, -0.14, 5.2] as [number, number, number], phase: 3.1 },
+      { pos: [1.8, -0.14, 5.6] as [number, number, number], phase: 4.5 },
+      { pos: [5.4, -0.14, -1.8] as [number, number, number], phase: 5.2 },
+      { pos: [0.4, -0.14, -5.8] as [number, number, number], phase: 2.4 },
+    ],
+    []
+  );
+
+  useFrame((state) => {
+    const g = groupRef.current;
+    if (!g) return;
+    const t = state.clock.elapsedTime;
+    g.children.forEach((child, idx) => {
+      const l = lanterns[idx];
+      if (!l) return;
+      child.position.y = l.pos[1] + Math.sin(t * 1.4 + l.phase) * 0.035;
+      child.rotation.y = t * 0.2 + l.phase;
+    });
+  });
+
+  return (
+    <group ref={groupRef}>
+      {lanterns.map((l, idx) => (
+        <group key={idx} position={l.pos}>
+          {/* Wooden lotus base */}
+          <mesh position={[0, 0.02, 0]}>
+            <cylinderGeometry args={[0.18, 0.14, 0.04, 12]} />
+            <meshStandardMaterial color="#5A3A24" roughness={0.7} />
+          </mesh>
+          {/* Warm glowing paper lantern */}
+          <mesh position={[0, 0.16, 0]}>
+            <cylinderGeometry args={[0.12, 0.13, 0.24, 10]} />
+            <meshBasicMaterial color="#FFE196" toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/**
+ * Full Aurora Winter Village Backdrop: sweeping pink-violet northern lights,
+ * festive overhead light canopy & hanging stars, glowing emerald LED trees,
+ * cozy Nordic log cabins, crystal mirror lake, boardwalk & 84-tree alpine forest.
+ */
+function SnowVillageBackdrop() {
+  const skyTexture = useMemo(() => createWinterSkyTexture(), []);
+
+  return (
+    <group>
+      <mesh>
+        <sphereGeometry args={[48, 32, 24]} />
+        <meshBasicMaterial map={skyTexture} side={THREE.BackSide} fog={false} />
+      </mesh>
+
+      <NorthernLights />
+      <FullMoon />
+      <FlyingSantaSleigh />
+
+      {/* Sweeping Festive Overhead Fairy-Light Canopy & Colorful Hanging Stars */}
+      <FestiveLightCanopy />
+
+      {/* Continuous sculpted alpine lake basin & snowy mountain slopes */}
+      <SculptedSnowTerrain />
+
+      {/* Crystal Turquoise Mirror Lake surrounding the central Christmas Tree island */}
+      <AlpineMirrorLake />
+
+      {/* Warm Glowing Floating Wish-Lanterns on the Lake */}
+      <FloatingLakeLanterns />
+
+      {/* Curved Wooden Lakeside Boardwalk Bridge connecting shore to island */}
+      <LakesideBoardwalk />
+
+      {/* Dazzling Emerald-Sparkle LED Christmas Trees lining the lakeside */}
+      <GlowingLakesideTrees />
+
+      <SnowSurfaceSparkles />
+
+      {/* Two curved Victorian Christmas street lamps on the central island edge */}
+      <VintageLampPost position={[-2.75, 0.04, 1.35]} />
+      <VintageLampPost position={[2.65, 0.04, -1.55]} flipX />
+
+      {/* Cozy Nordic Log Cabins perched along the snowy lakeside banks */}
+      <NordicLogCabin position={[-8.8, 0.65, -7.6]} rotationY={0.52} scale={1.06} />
+      <NordicLogCabin position={[8.6, 0.68, -7.8]} rotationY={-0.48} scale={0.96} />
+
+      {/* Expressive Snowman on the Island Shore */}
+      <CuteSnowman position={[-2.15, 0.04, -1.95]} />
+
+      {/* Dense 84-Tree Feathery Snow-Laden Alpine Spruce Forest */}
+      <AlpineSnowForest />
+    </group>
+  );
+}
+
+/**
+ * Subtle floating warm-gold visitor orbs orbiting the tree perimeter.
+ */
+function OnlineVisitorOrbs({ count }: { count: number }) {
+  const groupRef = useRef<THREE.Group>(null);
+  const orbCount = Math.max(1, Math.min(18, count));
+
+  const orbs = useMemo(
+    () =>
+      Array.from({ length: orbCount }).map((_, idx) => ({
+        radius: 3.1 + (idx % 3) * 0.55,
+        speed: 0.14 + (idx % 4) * 0.04,
+        phase: (idx / orbCount) * Math.PI * 2,
+        yBase: 1.4 + (idx % 5) * 0.85,
+      })),
+    [orbCount]
+  );
+
+  useFrame((state) => {
+    const g = groupRef.current;
+    if (!g) return;
+    const t = state.clock.elapsedTime;
+    g.children.forEach((child, idx) => {
+      const o = orbs[idx];
+      if (!o) return;
+      const a = o.phase + t * o.speed;
+      child.position.set(
+        Math.cos(a) * o.radius,
+        o.yBase + Math.sin(t * 1.1 + o.phase) * 0.25,
+        Math.sin(a) * o.radius * 0.82
+      );
+    });
+  });
+
+  return (
+    <group ref={groupRef}>
+      {orbs.map((_, idx) => (
+        <mesh key={idx}>
+          <sphereGeometry args={[0.045, 8, 8]} />
+          <meshBasicMaterial color="#FFE5A3" transparent opacity={0.78} toneMapped={false} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+/**
+ * Radial golden stardust burst played when a user hangs a new ornament.
+ */
+function StardustBurst({ position }: { position: [number, number, number] }) {
+  const pointsRef = useRef<THREE.Points>(null);
+  const ageRef = useRef(0);
+  const particleCount = 72;
+
+  const { geometry, velocities } = useMemo(() => {
+    const pos = new Float32Array(particleCount * 3);
+    const vel = new Float32Array(particleCount * 3);
+
+    for (let i = 0; i < particleCount; i++) {
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      const speed = 0.8 + Math.random() * 1.9;
+      vel[i * 3] = Math.sin(phi) * Math.cos(theta) * speed;
+      vel[i * 3 + 1] = Math.cos(phi) * speed + 0.4;
+      vel[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * speed;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    return { geometry: geo, velocities: vel };
+  }, []);
+
+  useFrame((_, rawDelta) => {
+    const pts = pointsRef.current;
+    if (!pts) return;
+
+    const delta = Math.min(rawDelta, 0.05);
+    ageRef.current += delta;
+
+    const duration = 2.1;
+    const progress = Math.min(1, ageRef.current / duration);
+    const posAttr = pts.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const arr = posAttr.array as Float32Array;
+
+    for (let i = 0; i < particleCount; i++) {
+      const i3 = i * 3;
+      arr[i3] += velocities[i3] * delta * (1 - progress * 0.6);
+      arr[i3 + 1] += (velocities[i3 + 1] - 1.3 * ageRef.current) * delta;
+      arr[i3 + 2] += velocities[i3 + 2] * delta * (1 - progress * 0.6);
+    }
+
+    posAttr.needsUpdate = true;
+    const mat = pts.material as THREE.PointsMaterial;
+    mat.opacity = Math.max(0, 1 - progress * progress);
+  });
+
+  return (
+    <points ref={pointsRef} position={position} geometry={geometry}>
+      <pointsMaterial
+        color="#FFE08A"
+        size={0.14}
+        transparent
+        opacity={1}
+        depthWrite={false}
+        blending={THREE.AdditiveBlending}
+        toneMapped={false}
+      />
+    </points>
+  );
+}
+
+/**
+ * Distinct 3D geometry for each of the 6 interactive user ornament types.
+ */
+function OrnamentVisual({
+  type,
+  colorHex,
+  hovered,
+}: {
+  type: OrnamentType;
+  colorHex: string;
+  hovered: boolean;
+}) {
+  const emissiveBoost = hovered ? 1.55 : 0.48;
+
+  switch (type) {
+    case 'gold_bauble':
+      return (
+        <group>
+          <mesh castShadow>
+            <sphereGeometry args={[0.145, 20, 20]} />
+            <meshStandardMaterial
+              color={colorHex || '#F5C76B'}
+              emissive="#E5A93B"
+              emissiveIntensity={emissiveBoost}
+              metalness={0.88}
+              roughness={0.14}
+            />
+          </mesh>
+          <mesh position={[0, 0.15, 0]}>
+            <cylinderGeometry args={[0.032, 0.04, 0.05, 12]} />
+            <meshStandardMaterial color="#FFE08A" metalness={0.9} roughness={0.2} />
+          </mesh>
+        </group>
+      );
+
+    case 'crimson_bauble':
+      return (
+        <group>
+          <mesh castShadow>
+            <sphereGeometry args={[0.148, 20, 20]} />
+            <meshStandardMaterial
+              color={colorHex || '#C92A42'}
+              emissive="#9E1B32"
+              emissiveIntensity={hovered ? 1.45 : 0.52}
+              metalness={0.62}
+              roughness={0.18}
+            />
+          </mesh>
+          <mesh rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.145, 0.015, 10, 24]} />
+            <meshStandardMaterial color="#F5C76B" metalness={0.9} roughness={0.2} />
+          </mesh>
+          <mesh position={[0, 0.155, 0]}>
+            <cylinderGeometry args={[0.032, 0.04, 0.05, 12]} />
+            <meshStandardMaterial color="#F5C76B" metalness={0.9} roughness={0.2} />
+          </mesh>
+        </group>
+      );
+
+    case 'crystal_snowflake':
+      return (
+        <group>
+          {[0, Math.PI / 3, (2 * Math.PI) / 3].map((angle, idx) => (
+            <mesh key={idx} rotation={[0, 0, angle]}>
+              <capsuleGeometry args={[0.018, 0.25, 4, 8]} />
+              <meshStandardMaterial
+                color="#E8F4FF"
+                emissive="#A6D4FF"
+                emissiveIntensity={hovered ? 1.85 : 1.0}
+                metalness={0.35}
+                roughness={0.1}
+                toneMapped={false}
+              />
+            </mesh>
+          ))}
+          <mesh>
+            <octahedronGeometry args={[0.08, 0]} />
+            <meshStandardMaterial
+              color="#FFFFFF"
+              emissive="#CFE8FF"
+              emissiveIntensity={hovered ? 2.0 : 1.1}
+              toneMapped={false}
+            />
+          </mesh>
+        </group>
+      );
+
+    case 'silver_bell':
+      return (
+        <group>
+          <mesh position={[0, 0.01, 0]}>
+            <cylinderGeometry args={[0.052, 0.13, 0.2, 20]} />
+            <meshStandardMaterial
+              color={colorHex || '#D6DEE8'}
+              emissive="#B8C8DC"
+              emissiveIntensity={hovered ? 1.2 : 0.35}
+              metalness={0.92}
+              roughness={0.14}
+            />
+          </mesh>
+          <mesh position={[0, -0.1, 0]}>
+            <sphereGeometry args={[0.038, 12, 12]} />
+            <meshStandardMaterial color="#F5C76B" metalness={0.9} roughness={0.2} />
+          </mesh>
+          <mesh position={[0, 0.12, 0]}>
+            <torusGeometry args={[0.032, 0.01, 8, 14]} />
+            <meshStandardMaterial color="#F5C76B" metalness={0.9} roughness={0.2} />
+          </mesh>
+        </group>
+      );
+
+    case 'mini_star':
+      return (
+        <group>
+          <mesh>
+            <octahedronGeometry args={[0.15, 0]} />
+            <meshStandardMaterial
+              color="#FFE08A"
+              emissive="#F5C76B"
+              emissiveIntensity={hovered ? 2.1 : 1.25}
+              metalness={0.75}
+              roughness={0.18}
+              toneMapped={false}
+            />
+          </mesh>
+          <mesh rotation={[0, Math.PI / 4, Math.PI / 4]}>
+            <octahedronGeometry args={[0.12, 0]} />
+            <meshStandardMaterial
+              color="#FFF4CC"
+              emissive="#F5C76B"
+              emissiveIntensity={hovered ? 1.8 : 0.9}
+              metalness={0.7}
+              roughness={0.2}
+              toneMapped={false}
+            />
+          </mesh>
+        </group>
+      );
+
+    case 'ribbon_card':
+    default:
+      return (
+        <group>
+          <RoundedBox args={[0.2, 0.24, 0.03]} radius={0.015} smoothness={2}>
+            <meshStandardMaterial
+              color="#F9F1E2"
+              emissive="#F5C76B"
+              emissiveIntensity={hovered ? 0.7 : 0.22}
+              roughness={0.45}
+            />
+          </RoundedBox>
+          <mesh position={[0, -0.02, 0.022]}>
+            <cylinderGeometry args={[0.044, 0.044, 0.015, 16]} />
+            <meshStandardMaterial
+              color="#C92A42"
+              emissive="#9E1B32"
+              emissiveIntensity={hovered ? 1.2 : 0.45}
+              roughness={0.3}
+            />
+          </mesh>
+          <mesh position={[0, 0.14, 0]}>
+            <torusGeometry args={[0.038, 0.01, 8, 16]} />
+            <meshStandardMaterial color="#F5C76B" metalness={0.85} roughness={0.22} />
+          </mesh>
+        </group>
+      );
+  }
+}
+
+function InteractiveOrnament({
+  ornament,
+  onSelect,
+}: {
+  ornament: OrnamentRecord;
+  onSelect: (o: OrnamentRecord) => void;
+}) {
+  const groupRef = useRef<THREE.Group>(null);
+  const [hovered, setHovered] = useState(false);
+
+  const outwardAngle = useMemo(
+    () => Math.atan2(ornament.pos_x, ornament.pos_z),
+    [ornament.pos_x, ornament.pos_z]
+  );
+
+  const pushedPosition = useMemo<[number, number, number]>(() => {
+    const r = Math.hypot(ornament.pos_x, ornament.pos_z);
+    if (r < 0.001) return [ornament.pos_x, ornament.pos_y, ornament.pos_z];
+    const scale = (r + 0.14) / r;
+    return [ornament.pos_x * scale, ornament.pos_y, ornament.pos_z * scale];
+  }, [ornament.pos_x, ornament.pos_y, ornament.pos_z]);
+
+  useEffect(() => {
+    if (hovered) {
+      document.body.style.cursor = 'pointer';
+    }
+    return () => {
+      document.body.style.cursor = 'auto';
+    };
+  }, [hovered]);
+
+  useFrame((state, rawDelta) => {
+    const g = groupRef.current;
+    if (!g) return;
+
+    const delta = Math.min(rawDelta, 0.05);
+    const targetScale = hovered ? 1.4 : 1.0;
+    const nextScale = THREE.MathUtils.lerp(g.scale.x, targetScale, 1 - Math.exp(-10 * delta));
+    g.scale.setScalar(nextScale);
+
+    const phase = ornament.pos_x * 2.1 + ornament.pos_y * 1.4;
+    g.rotation.z = Math.sin(state.clock.elapsedTime * 1.35 + phase) * 0.055;
+  });
+
+  return (
+    <group
+      ref={groupRef}
+      position={pushedPosition}
+      rotation={[0, outwardAngle, 0]}
+      onPointerOver={(e) => {
+        e.stopPropagation();
+        setHovered(true);
+      }}
+      onPointerOut={(e) => {
+        e.stopPropagation();
+        setHovered(false);
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
+        onSelect(ornament);
+      }}
+    >
+      <OrnamentVisual
+        type={ornament.ornament_type}
+        colorHex={ornament.color_hex}
+        hovered={hovered}
+      />
+
+      {/* Always-visible glowing sender name tag directly on the Christmas Tree */}
+      <Html
+        position={[0, hovered ? 0.34 : 0.26, 0]}
+        center
+        distanceFactor={10}
+        style={{ pointerEvents: 'none' }}
+      >
+        <div
+          className={`whitespace-nowrap rounded-full border transition-all duration-200 ${
+            hovered
+              ? 'glass-panel border-[#F5C76B]/70 px-3 py-1.5 text-center shadow-lg'
+              : 'border-[#F5C76B]/45 bg-[#050914]/75 px-2.5 py-0.5 text-center shadow-[0_0_12px_rgba(245,199,107,0.35)] backdrop-blur-sm'
+          }`}
+        >
+          <p className="text-[11px] font-semibold tracking-wide text-[#FFE49B]">
+            ✦ {ornament.sender_name}
+          </p>
+          {hovered && (
+            <p className="text-[9px] text-[#A8B6CC]">Nhấn để đọc thiệp</p>
+          )}
+        </div>
+      </Html>
+    </group>
+  );
+}
+
+export function TreeScene({
+  ornaments,
+  onlineCount = 6,
+  onSelectOrnament,
+  onTreeBranchClick,
+  celebrationBurst,
+}: TreeSceneProps) {
+  const handleFoliageDoubleClick = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    if (!onTreeBranchClick) return;
+    const pt = e.point;
+    const projected = projectPointToTreeSurface([pt.x, pt.y, pt.z]);
+    onTreeBranchClick(projected);
+  };
+
+  return (
+    <group position={[0, -2.55, 0]}>
+      {/* Moonlit Winter Night + Warm Tree Radiance Lighting */}
+      <ambientLight intensity={0.48} color="#96C2F5" />
+      <hemisphereLight args={['#6EB5FF', '#142C52', 0.72]} />
+      <directionalLight position={[0.5, 12, -10]} intensity={1.15} color="#DCEBFF" />
+      <directionalLight
+        position={[4.5, 8.5, 7.5]}
+        intensity={1.08}
+        color="#FFE2B8"
+        castShadow
+        shadow-mapSize-width={1024}
+        shadow-mapSize-height={1024}
+      />
+      <pointLight position={[0, 3.2, 0.3]} intensity={3.8} color="#FFBE5C" distance={10} decay={2} />
+      <pointLight position={[0, 1.2, 2.2]} intensity={1.9} color="#FFD28A" distance={8} decay={2} />
+
+      {/* Organic Moonlit Snowy Village Backdrop */}
+      <SnowVillageBackdrop />
+
+      {/* Natural Tapered Tree Trunk */}
+      <mesh position={[0, 0.55, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.26, 0.4, 1.15, 16]} />
+        <meshStandardMaterial color="#382012" roughness={0.92} metalness={0.04} />
+      </mesh>
+
+      {/* Organic Feathery Drooping Pine Tree */}
+      <OrganicFeatheryTree onDoubleClick={handleFoliageDoubleClick} />
+
+      {/* Dense 320 Warm Incandescent Fairy Lights + Bokeh Starlight Halo */}
+      <DenseWarmFairyLights />
+      <TreeBokehGlow />
+
+      {/* Flowing Satin-Gold Ribbon & Glossy Baubles */}
+      <ClassicTreeDecor />
+
+      {/* Crimson-Red & Gold Topper Star */}
+      <CrimsonGoldTopperStar />
+
+      {/* Handcrafted Beveled Gifts, Hatboxes & Velvet Santa Sack */}
+      <HandcraftedGiftPile />
+
+      {/* Gentle Ambient Golden Fireflies */}
+      <Sparkles
+        count={75}
+        scale={[6.8, 6.8, 6.8]}
+        position={[0, 3.6, 0]}
+        size={2.1}
+        speed={0.32}
+        opacity={0.55}
+        color="#FFE29A"
+      />
+
+      {/* Live Online Visitor Spirit Orbs */}
+      <OnlineVisitorOrbs count={onlineCount} />
+
+      {/* Interactive Community Ornaments */}
+      {ornaments.map((ornament) => (
+        <InteractiveOrnament
+          key={ornament.id}
+          ornament={ornament}
+          onSelect={onSelectOrnament}
+        />
+      ))}
+
+      {/* Celebration Stardust Burst */}
+      {celebrationBurst && (
+        <StardustBurst
+          key={celebrationBurst.key}
+          position={celebrationBurst.position}
+        />
+      )}
+    </group>
+  );
+}
