@@ -641,99 +641,186 @@ function FestiveStockingsAndCandyCanes() {
 }
 
 /**
- * Flowing golden ribbon garland (TubeGeometry) + pearl beads + classic glossy baubles.
+ * Handcrafted tree decor matching the user's reference photo:
+ * - Swooping red-and-white ruffled ribbon garland
+ * - Multi-color felt pom-pom baubles (white, sky-blue, raspberry, lime-green, gold & silver)
+ * - Dangling cream, red & yellow pinecone/teardrop ornaments
+ * - Slender vertical blue-and-white striped icicle twists
  */
 function ClassicTreeDecor() {
-  const crimsonBaublesRef = useRef<THREE.InstancedMesh>(null);
-  const goldBaublesRef = useRef<THREE.InstancedMesh>(null);
+  const baublesRef = useRef<THREE.InstancedMesh>(null);
+  const pineconesRef = useRef<THREE.InstancedMesh>(null);
+  const iciclesRef = useRef<THREE.InstancedMesh>(null);
 
-  // Flowing spiral satin-gold ribbon wrapping gracefully around the tree
-  const ribbonGeo = useMemo(() => {
-    const pts: THREE.Vector3[] = [];
-    const total = 140;
-    const turns = 5.5;
+  // Paired wavy ruffled crimson & crisp white garland ribbons swooping around the tree
+  const { redRibbonGeo, whiteTrimGeo } = useMemo(() => {
+    const redPts: THREE.Vector3[] = [];
+    const whitePts: THREE.Vector3[] = [];
+    const total = 200;
+    const turns = 4.6;
     for (let i = 0; i <= total; i++) {
       const t = i / total;
-      const y = 1.05 + t * 5.05 + Math.sin(t * Math.PI * 22) * 0.08;
-      const r = getTreeRadiusAtY(y) + 0.08;
+      const ruffle = Math.sin(t * Math.PI * 56) * 0.055;
+      const swag = Math.sin(t * Math.PI * 18) * 0.14;
+      const y = 1.05 + t * 4.95 + swag + ruffle * 0.6;
+      const r = getTreeRadiusAtY(y) + 0.12 + ruffle;
       const theta = t * Math.PI * 2 * turns;
-      pts.push(new THREE.Vector3(Math.cos(theta) * r, y, Math.sin(theta) * r));
+      redPts.push(new THREE.Vector3(Math.cos(theta) * r, y, Math.sin(theta) * r));
+      whitePts.push(
+        new THREE.Vector3(
+          Math.cos(theta) * (r + 0.045),
+          y + 0.055,
+          Math.sin(theta) * (r + 0.045)
+        )
+      );
     }
-    const curve = new THREE.CatmullRomCurve3(pts);
-    return new THREE.TubeGeometry(curve, 180, 0.026, 8, false);
+    return {
+      redRibbonGeo: new THREE.TubeGeometry(new THREE.CatmullRomCurve3(redPts), 220, 0.044, 8, false),
+      whiteTrimGeo: new THREE.TubeGeometry(new THREE.CatmullRomCurve3(whitePts), 220, 0.024, 8, false),
+    };
   }, []);
 
-  const { crimsonPositions, goldPositions } = useMemo(() => {
-    const cPos: Array<{ pos: THREE.Vector3; scale: number }> = [];
-    const auPos: Array<{ pos: THREE.Vector3; scale: number }> = [];
+  const pineconeGeo = useMemo(() => {
+    const pts = [
+      new THREE.Vector2(0.0, -0.18),
+      new THREE.Vector2(0.055, -0.12),
+      new THREE.Vector2(0.095, -0.02),
+      new THREE.Vector2(0.088, 0.08),
+      new THREE.Vector2(0.04, 0.15),
+      new THREE.Vector2(0.0, 0.18),
+    ];
+    return new THREE.LatheGeometry(pts, 12);
+  }, []);
 
-    for (let i = 0; i < 44; i++) {
-      const frac = (i + 0.5) / 44;
-      const y = 1.05 + (1 - Math.sqrt(1 - frac * 0.92)) * 4.85;
-      const theta = i * 2.39996 + 0.9;
-      const r = getTreeRadiusAtY(y) + 0.04;
-      const pos = new THREE.Vector3(Math.cos(theta) * r, y, Math.sin(theta) * r);
-      const s = 0.085 + seededRandom(i * 19) * 0.04;
+  const { baubles, pinecones, icicles } = useMemo(() => {
+    const baublePalette = [
+      new THREE.Color('#F5F2EC'), // snow white felt
+      new THREE.Color('#78B7D8'), // powder sky blue
+      new THREE.Color('#D62558'), // raspberry crimson
+      new THREE.Color('#6FA84A'), // fresh moss green
+      new THREE.Color('#E8BD52'), // warm mustard gold
+      new THREE.Color('#D4E0EC'), // mirror silver
+    ];
+    const pineconePalette = [
+      new THREE.Color('#F2E6CC'), // cream woven
+      new THREE.Color('#C91E32'), // crimson woven
+      new THREE.Color('#ECC558'), // warm yellow woven
+    ];
 
-      if (i % 2 === 0) cPos.push({ pos, scale: s });
-      else auPos.push({ pos, scale: s });
+    const bList: Array<{ pos: THREE.Vector3; scale: number; color: THREE.Color }> = [];
+    for (let i = 0; i < 58; i++) {
+      const frac = (i + 0.5) / 58;
+      const y = 0.95 + (1 - Math.sqrt(1 - frac * 0.92)) * 5.05;
+      const theta = i * 2.39996 + 0.7;
+      const r = getTreeRadiusAtY(y) + 0.12;
+      bList.push({
+        pos: new THREE.Vector3(Math.cos(theta) * r, y, Math.sin(theta) * r),
+        scale: 0.085 + seededRandom(i * 19) * 0.045,
+        color: baublePalette[i % baublePalette.length],
+      });
     }
 
-    return { crimsonPositions: cPos, goldPositions: auPos };
+    const pList: Array<{ pos: THREE.Vector3; scale: number; color: THREE.Color }> = [];
+    for (let i = 0; i < 28; i++) {
+      const frac = (i + 0.5) / 28;
+      const y = 1.1 + (1 - Math.sqrt(1 - frac * 0.9)) * 4.7;
+      const theta = i * 2.39996 + 2.1;
+      const r = getTreeRadiusAtY(y) + 0.16;
+      pList.push({
+        pos: new THREE.Vector3(Math.cos(theta) * r, y, Math.sin(theta) * r),
+        scale: 0.95 + seededRandom(i * 29) * 0.3,
+        color: pineconePalette[i % pineconePalette.length],
+      });
+    }
+
+    const icList: Array<{ pos: THREE.Vector3; scaleY: number }> = [];
+    for (let i = 0; i < 24; i++) {
+      const frac = (i + 0.5) / 24;
+      const y = 1.15 + (1 - Math.sqrt(1 - frac * 0.9)) * 4.55;
+      const theta = i * 2.39996 + 3.8;
+      const r = getTreeRadiusAtY(y) + 0.15;
+      icList.push({
+        pos: new THREE.Vector3(Math.cos(theta) * r, y - 0.12, Math.sin(theta) * r),
+        scaleY: 0.85 + seededRandom(i * 37) * 0.45,
+      });
+    }
+
+    return { baubles: bList, pinecones: pList, icicles: icList };
   }, []);
 
   useEffect(() => {
     const dummy = new THREE.Object3D();
-    if (crimsonBaublesRef.current) {
-      crimsonPositions.forEach((b, idx) => {
+
+    if (baublesRef.current) {
+      baubles.forEach((b, idx) => {
         dummy.position.copy(b.pos);
+        dummy.rotation.set(0, 0, 0);
         dummy.scale.setScalar(b.scale);
         dummy.updateMatrix();
-        crimsonBaublesRef.current!.setMatrixAt(idx, dummy.matrix);
+        baublesRef.current!.setMatrixAt(idx, dummy.matrix);
+        baublesRef.current!.setColorAt(idx, b.color);
       });
-      crimsonBaublesRef.current.instanceMatrix.needsUpdate = true;
+      baublesRef.current.instanceMatrix.needsUpdate = true;
+      if (baublesRef.current.instanceColor) baublesRef.current.instanceColor.needsUpdate = true;
     }
-    if (goldBaublesRef.current) {
-      goldPositions.forEach((b, idx) => {
-        dummy.position.copy(b.pos);
-        dummy.scale.setScalar(b.scale);
+
+    if (pineconesRef.current) {
+      pinecones.forEach((p, idx) => {
+        dummy.position.copy(p.pos);
+        dummy.rotation.set(0, idx * 0.7, 0);
+        dummy.scale.setScalar(p.scale);
         dummy.updateMatrix();
-        goldBaublesRef.current!.setMatrixAt(idx, dummy.matrix);
+        pineconesRef.current!.setMatrixAt(idx, dummy.matrix);
+        pineconesRef.current!.setColorAt(idx, p.color);
       });
-      goldBaublesRef.current.instanceMatrix.needsUpdate = true;
+      pineconesRef.current.instanceMatrix.needsUpdate = true;
+      if (pineconesRef.current.instanceColor) pineconesRef.current.instanceColor.needsUpdate = true;
     }
-  }, [crimsonPositions, goldPositions]);
+
+    if (iciclesRef.current) {
+      icicles.forEach((ic, idx) => {
+        dummy.position.copy(ic.pos);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, ic.scaleY, 1);
+        dummy.updateMatrix();
+        iciclesRef.current!.setMatrixAt(idx, dummy.matrix);
+      });
+      iciclesRef.current.instanceMatrix.needsUpdate = true;
+    }
+  }, [baubles, pinecones, icicles]);
 
   return (
     <group>
-      {/* Flowing sculpted golden ribbon */}
-      <mesh geometry={ribbonGeo}>
-        <meshStandardMaterial
-          color="#F5C76B"
-          emissive="#B88224"
-          emissiveIntensity={0.28}
-          metalness={0.86}
-          roughness={0.22}
-        />
+      {/* Signature Ruffled Red & Crisp White Ribbon Garland */}
+      <mesh geometry={redRibbonGeo} castShadow>
+        <meshStandardMaterial color="#CC1D32" roughness={0.58} metalness={0.08} />
+      </mesh>
+      <mesh geometry={whiteTrimGeo}>
+        <meshStandardMaterial color="#FAF7F2" roughness={0.72} />
       </mesh>
 
-      {/* Glossy crimson baubles */}
-      <instancedMesh ref={crimsonBaublesRef} args={[undefined, undefined, crimsonPositions.length]} castShadow>
+      {/* Playful Multi-Color Felt Pom-Pom & Mirror Baubles */}
+      <instancedMesh ref={baublesRef} args={[undefined, undefined, baubles.length]} castShadow>
         <sphereGeometry args={[1, 16, 16]} />
-        <meshStandardMaterial color="#B81424" metalness={0.72} roughness={0.14} />
+        <meshStandardMaterial roughness={0.62} metalness={0.18} />
       </instancedMesh>
 
-      {/* Antique gold baubles */}
-      <instancedMesh ref={goldBaublesRef} args={[undefined, undefined, goldPositions.length]} castShadow>
-        <sphereGeometry args={[1, 16, 16]} />
-        <meshStandardMaterial color="#E8B44C" metalness={0.9} roughness={0.16} />
+      {/* Hanging Woven Cream, Crimson & Yellow Pinecone Teardrops */}
+      <instancedMesh ref={pineconesRef} args={[pineconeGeo, undefined, pinecones.length]} castShadow>
+        <meshStandardMaterial roughness={0.78} metalness={0.06} />
+      </instancedMesh>
+
+      {/* Delicate Hanging Blue-and-White Striped Icicle Spirals */}
+      <instancedMesh ref={iciclesRef} args={[undefined, undefined, icicles.length]}>
+        <cylinderGeometry args={[0.02, 0.012, 0.42, 8]} />
+        <meshStandardMaterial color="#8BC2E8" emissive="#487CA8" emissiveIntensity={0.25} roughness={0.25} metalness={0.45} />
       </instancedMesh>
     </group>
   );
 }
 
 /**
- * Crimson-velvet & golden Bethlehem Star topper with dreamy starburst halo.
+ * Antique Champagne-Silver 8-Pointed Star Topper matching the reference photo.
  */
 function CrimsonGoldTopperStar() {
   const starRef = useRef<THREE.Group>(null);
@@ -741,12 +828,12 @@ function CrimsonGoldTopperStar() {
 
   const starGeometry = useMemo(() => {
     const shape = new THREE.Shape();
-    const spikes = 5;
+    const spikes = 8;
     const outerR = 0.42;
-    const innerR = 0.17;
+    const innerR = 0.13;
 
     for (let i = 0; i < spikes * 2; i++) {
-      const r = i % 2 === 0 ? outerR : innerR;
+      const r = i % 2 === 0 ? (i % 4 === 0 ? outerR : outerR * 0.72) : innerR;
       const angle = (i / (spikes * 2)) * Math.PI * 2 - Math.PI / 2;
       const x = Math.cos(angle) * r;
       const y = Math.sin(angle) * r;
@@ -756,10 +843,10 @@ function CrimsonGoldTopperStar() {
     shape.closePath();
 
     const extrude = new THREE.ExtrudeGeometry(shape, {
-      depth: 0.08,
+      depth: 0.06,
       bevelEnabled: true,
-      bevelThickness: 0.04,
-      bevelSize: 0.035,
+      bevelThickness: 0.035,
+      bevelSize: 0.025,
       bevelSegments: 3,
     });
     extrude.center();
@@ -769,140 +856,118 @@ function CrimsonGoldTopperStar() {
   useFrame((state, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
     if (starRef.current) {
-      starRef.current.rotation.y += delta * 0.32;
+      starRef.current.rotation.y += delta * 0.28;
       const pulse = 1 + Math.sin(state.clock.elapsedTime * 2.2) * 0.04;
       starRef.current.scale.setScalar(pulse);
     }
   });
 
   return (
-    <group position={[0, 6.6, 0]}>
+    <group position={[0, 6.62, 0]}>
       <group ref={starRef}>
         <mesh geometry={starGeometry}>
           <meshStandardMaterial
-            color="#C91E32"
-            emissive="#A01224"
-            emissiveIntensity={1.25}
-            metalness={0.58}
+            color="#E8DCC4"
+            emissive="#C8B084"
+            emissiveIntensity={0.95}
+            metalness={0.88}
             roughness={0.18}
           />
         </mesh>
-        <mesh position={[0, 0, 0.05]}>
-          <octahedronGeometry args={[0.12, 0]} />
-          <meshBasicMaterial color="#FFE294" toneMapped={false} />
+        <mesh position={[0, 0, 0.04]}>
+          <octahedronGeometry args={[0.1, 0]} />
+          <meshBasicMaterial color="#FFF6DC" toneMapped={false} />
         </mesh>
       </group>
-      <sprite scale={[2.3, 2.3, 1]}>
+      <sprite scale={[2.2, 2.2, 1]}>
         <spriteMaterial
           map={glowTex}
-          color="#FFE394"
+          color="#FFF0C8"
           transparent
-          opacity={0.75}
+          opacity={0.72}
           depthWrite={false}
           blending={THREE.AdditiveBlending}
           toneMapped={false}
         />
       </sprite>
-      <pointLight color="#FFD180" intensity={3.8} distance={9} decay={2} />
+      <pointLight color="#FFE4A8" intensity={3.6} distance={9} decay={2} />
     </group>
   );
 }
 
 /**
- * Handcrafted gift pile using smooth beveled RoundedBox packages,
- * cylindrical hatboxes, and sculpted velvet Santa gift sacks (zero sharp cubes!).
+ * Pure-white scalloped petal tree skirt + metallic silver gift boxes tied with
+ * magenta, crimson, lime-green & lavender satin ribbons (matching the reference photo!).
  */
 function HandcraftedGiftPile() {
-  const sackGeo = useMemo(() => {
-    const pts = [
-      new THREE.Vector2(0.0, 0.0),
-      new THREE.Vector2(0.36, 0.02),
-      new THREE.Vector2(0.46, 0.2),
-      new THREE.Vector2(0.42, 0.45),
-      new THREE.Vector2(0.26, 0.65),
-      new THREE.Vector2(0.14, 0.74),
-      new THREE.Vector2(0.24, 0.88),
-      new THREE.Vector2(0.18, 0.92),
-    ];
-    return new THREE.LatheGeometry(pts, 20);
+  const scallopedSkirtGeo = useMemo(() => {
+    const shape = new THREE.Shape();
+    const petals = 10;
+    const baseR = 2.55;
+    const steps = 160;
+    for (let i = 0; i <= steps; i++) {
+      const a = (i / steps) * Math.PI * 2;
+      const r = baseR + Math.abs(Math.sin((a * petals) / 2)) * 0.42;
+      const x = Math.cos(a) * r;
+      const y = Math.sin(a) * r;
+      if (i === 0) shape.moveTo(x, y);
+      else shape.lineTo(x, y);
+    }
+    shape.closePath();
+    const geo = new THREE.ShapeGeometry(shape, 24);
+    geo.rotateX(-Math.PI / 2);
+    return geo;
   }, []);
 
-  const roundedGifts = useMemo(
+  const silverGifts = useMemo(
     () => [
-      { pos: [-1.85, 0.3, 1.35] as [number, number, number], size: [0.88, 0.6, 0.72] as [number, number, number], rot: 0.24, box: '#9E1B32', ribbon: '#F0CC7E' },
-      { pos: [-0.52, 0.42, 1.48] as [number, number, number], size: [0.84, 0.84, 0.68] as [number, number, number], rot: 0.1, box: '#C99E46', ribbon: '#B81424' },
-      { pos: [1.32, 0.36, 1.28] as [number, number, number], size: [0.94, 0.72, 0.76] as [number, number, number], rot: 0.18, box: '#1C3F23', ribbon: '#C92A42' },
-      { pos: [0.68, 0.22, 1.98] as [number, number, number], size: [0.64, 0.42, 0.54] as [number, number, number], rot: -0.22, box: '#B55B54', ribbon: '#F2DCAA' },
-      { pos: [1.62, 0.21, 1.88] as [number, number, number], size: [0.72, 0.4, 0.58] as [number, number, number], rot: 0.32, box: '#9E1B32', ribbon: '#F2DCAA' },
-      { pos: [-1.15, 0.24, -1.42] as [number, number, number], size: [0.74, 0.48, 0.62] as [number, number, number], rot: 0.35, box: '#1A3A24', ribbon: '#F5C76B' },
-      { pos: [1.15, 0.26, -1.35] as [number, number, number], size: [0.68, 0.52, 0.64] as [number, number, number], rot: -0.38, box: '#9E1B32', ribbon: '#F5C76B' },
+      { pos: [-1.75, 0.24, 1.25] as [number, number, number], size: [1.15, 0.42, 0.78] as [number, number, number], rot: 0.14, box: '#CFD8E2', ribbon: '#C9286A' },
+      { pos: [-0.62, 0.26, 1.55] as [number, number, number], size: [0.82, 0.46, 0.72] as [number, number, number], rot: -0.28, box: '#DCE4EE', ribbon: '#C91E38' },
+      { pos: [0.22, 0.18, 1.88] as [number, number, number], size: [0.76, 0.28, 0.58] as [number, number, number], rot: 0.18, box: '#D4DDE8', ribbon: '#8DC64B' },
+      { pos: [0.08, 0.42, 1.38] as [number, number, number], size: [0.68, 0.28, 0.54] as [number, number, number], rot: -0.12, box: '#C5CFD9', ribbon: '#9AA8BA' },
+      { pos: [1.02, 0.24, 1.48] as [number, number, number], size: [0.78, 0.42, 0.72] as [number, number, number], rot: 0.35, box: '#D8E0EA', ribbon: '#B82468' },
+      { pos: [1.72, 0.2, 1.32] as [number, number, number], size: [1.02, 0.34, 0.74] as [number, number, number], rot: -0.08, box: '#E0E7F0', ribbon: '#93CC52' },
+      { pos: [-1.45, 0.58, 1.15] as [number, number, number], size: [0.54, 0.28, 0.52] as [number, number, number], rot: 0.22, box: '#C8D2DC', ribbon: '#D62868' },
+      { pos: [-1.1, 0.24, -1.42] as [number, number, number], size: [0.84, 0.44, 0.68] as [number, number, number], rot: 0.35, box: '#D4DDE8', ribbon: '#C91E38' },
+      { pos: [1.15, 0.26, -1.35] as [number, number, number], size: [0.78, 0.48, 0.68] as [number, number, number], rot: -0.38, box: '#CFD8E2', ribbon: '#8DC64B' },
     ],
     []
   );
 
   return (
     <group>
-      {/* Smoothly beveled gift boxes */}
-      {roundedGifts.map((g, idx) => (
+      {/* Pure-White Scalloped Petal Christmas Tree Skirt */}
+      <mesh geometry={scallopedSkirtGeo} position={[0, 0.09, 0]} receiveShadow>
+        <meshStandardMaterial color="#F7F5F0" roughness={0.9} metalness={0.02} />
+      </mesh>
+
+      {/* Sleek Metallic Silver Gift Boxes with Vibrant Colorful Satin Ribbons */}
+      {silverGifts.map((g, idx) => (
         <group key={idx} position={g.pos} rotation={[0, g.rot, 0]}>
-          <RoundedBox args={g.size} radius={0.07} smoothness={4} castShadow receiveShadow>
-            <meshStandardMaterial color={g.box} roughness={0.42} metalness={0.22} />
+          <RoundedBox args={g.size} radius={0.04} smoothness={3} castShadow receiveShadow>
+            <meshStandardMaterial color={g.box} roughness={0.24} metalness={0.72} />
           </RoundedBox>
-          <RoundedBox args={[g.size[0] + 0.025, g.size[1] + 0.025, 0.08]} radius={0.02} smoothness={2}>
-            <meshStandardMaterial color={g.ribbon} roughness={0.26} metalness={0.68} />
+          <RoundedBox args={[g.size[0] + 0.025, g.size[1] + 0.025, 0.09]} radius={0.015} smoothness={2}>
+            <meshStandardMaterial color={g.ribbon} roughness={0.32} metalness={0.35} />
           </RoundedBox>
-          <RoundedBox args={[0.08, g.size[1] + 0.025, g.size[2] + 0.025]} radius={0.02} smoothness={2}>
-            <meshStandardMaterial color={g.ribbon} roughness={0.26} metalness={0.68} />
+          <RoundedBox args={[0.09, g.size[1] + 0.025, g.size[2] + 0.025]} radius={0.015} smoothness={2}>
+            <meshStandardMaterial color={g.ribbon} roughness={0.32} metalness={0.35} />
           </RoundedBox>
-          {/* Plush ribbon bow */}
-          <mesh position={[-0.08, g.size[1] / 2 + 0.06, 0]} rotation={[0.2, 0, 0.45]}>
-            <torusGeometry args={[0.075, 0.024, 10, 18]} />
-            <meshStandardMaterial color={g.ribbon} roughness={0.22} metalness={0.7} />
+          {/* Decorative Satin Flower Bow */}
+          <mesh position={[-0.08, g.size[1] / 2 + 0.055, 0]} rotation={[0.2, 0, 0.45]}>
+            <torusGeometry args={[0.08, 0.024, 10, 18]} />
+            <meshStandardMaterial color={g.ribbon} roughness={0.3} metalness={0.35} />
           </mesh>
-          <mesh position={[0.08, g.size[1] / 2 + 0.06, 0]} rotation={[-0.2, 0, -0.45]}>
-            <torusGeometry args={[0.075, 0.024, 10, 18]} />
-            <meshStandardMaterial color={g.ribbon} roughness={0.22} metalness={0.7} />
+          <mesh position={[0.08, g.size[1] / 2 + 0.055, 0]} rotation={[-0.2, 0, -0.45]}>
+            <torusGeometry args={[0.08, 0.024, 10, 18]} />
+            <meshStandardMaterial color={g.ribbon} roughness={0.3} metalness={0.35} />
+          </mesh>
+          <mesh position={[0, g.size[1] / 2 + 0.055, 0]}>
+            <sphereGeometry args={[0.045, 10, 10]} />
+            <meshStandardMaterial color="#FFF6E8" roughness={0.5} />
           </mesh>
         </group>
       ))}
-
-      {/* Round luxury cylindrical hatboxes */}
-      {[
-        { pos: [-1.25, 0.25, 1.85] as [number, number, number], r: 0.34, h: 0.46, color: '#EFE5D1', lid: '#B81D38' },
-        { pos: [0.18, 0.22, 1.65] as [number, number, number], r: 0.3, h: 0.4, color: '#21472A', lid: '#E5B254' },
-      ].map((hb, idx) => (
-        <group key={idx} position={hb.pos}>
-          <mesh castShadow receiveShadow>
-            <cylinderGeometry args={[hb.r, hb.r, hb.h, 24]} />
-            <meshStandardMaterial color={hb.color} roughness={0.45} metalness={0.15} />
-          </mesh>
-          <mesh position={[0, hb.h / 2 - 0.03, 0]} castShadow>
-            <cylinderGeometry args={[hb.r + 0.03, hb.r + 0.03, 0.1, 24]} />
-            <meshStandardMaterial color={hb.lid} roughness={0.35} metalness={0.35} />
-          </mesh>
-        </group>
-      ))}
-
-      {/* Sculpted Crimson Velvet Santa Gift Sack tied with golden cord */}
-      <group position={[2.15, 0.02, 0.65]} rotation={[0, -0.45, 0.08]}>
-        <mesh geometry={sackGeo} castShadow receiveShadow>
-          <meshStandardMaterial color="#9E1B32" roughness={0.78} metalness={0.08} />
-        </mesh>
-        <mesh position={[0, 0.72, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.16, 0.028, 10, 20]} />
-          <meshStandardMaterial color="#F5C76B" metalness={0.85} roughness={0.22} />
-        </mesh>
-      </group>
-
-      {/* Loose glossy ornaments resting on the snow in front */}
-      <mesh position={[-0.78, 0.16, 2.38]} castShadow>
-        <sphereGeometry args={[0.16, 20, 20]} />
-        <meshStandardMaterial color="#E5B24C" metalness={0.9} roughness={0.14} />
-      </mesh>
-      <mesh position={[-0.42, 0.12, 2.48]} castShadow>
-        <sphereGeometry args={[0.12, 20, 20]} />
-        <meshStandardMaterial color="#B81424" metalness={0.72} roughness={0.16} />
-      </mesh>
     </group>
   );
 }
