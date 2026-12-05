@@ -19,8 +19,9 @@ function seededRandom(seed: number): number {
 }
 
 /**
- * Procedural feathery evergreen pine-bough texture with organic needles
- * and soft moonlight-frosted tips (alpha-tested, zero blocky cones).
+ * Procedural dense velvety Fraser Fir pine-bough texture matching Image 2:
+ * rich deep emerald interior, lush mid-green needles, and fresh bright-green
+ * softly upturned curled tips with zero sparse gaps.
  */
 function createPineFrondTexture(): THREE.CanvasTexture {
   const size = 256;
@@ -32,8 +33,7 @@ function createPineFrondTexture(): THREE.CanvasTexture {
   if (ctx) {
     ctx.clearRect(0, 0, size, size);
 
-    // Draw organic layered twigs radiating from bottom-center stem
-    const drawTwig = (
+    const drawDenseFirSpray = (
       startX: number,
       startY: number,
       angle: number,
@@ -43,49 +43,60 @@ function createPineFrondTexture(): THREE.CanvasTexture {
       const endX = startX + Math.cos(angle) * length;
       const endY = startY + Math.sin(angle) * length;
 
-      // Woody stem
-      ctx.strokeStyle = '#1E160E';
-      ctx.lineWidth = 3;
+      // Rich dark interior base for lush depth
+      ctx.strokeStyle = '#0D2B14';
+      ctx.lineWidth = 10;
+      ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(startX, startY);
       ctx.lineTo(endX, endY);
       ctx.stroke();
 
-      // Hundreds of fine pine needles fanning out along the twig
-      const steps = 32;
+      // Dense overlapping Fraser fir needles (deep green -> mid green -> fresh bright curled tips)
+      const steps = 48;
       for (let i = 0; i < steps; i++) {
         const t = i / (steps - 1);
         const bx = startX + (endX - startX) * t;
         const by = startY + (endY - startY) * t;
-        const nLen = (1 - t * 0.45) * needleSpread;
+        const nLen = (1 - t * 0.28) * needleSpread;
 
         for (const side of [-1, 1]) {
-          const nAngle = angle + side * (0.55 + (i % 3) * 0.14);
+          const nAngle = angle + side * (0.56 + (i % 3) * 0.12);
           const nx = bx + Math.cos(nAngle) * nLen;
           const ny = by + Math.sin(nAngle) * nLen;
 
-          const isFrostTip = t > 0.72 && i % 2 === 0;
-          ctx.strokeStyle = isFrostTip
-            ? 'rgba(202, 228, 245, 0.92)'
-            : t > 0.45
-              ? '#1E522B'
-              : '#0F3319';
-          ctx.lineWidth = isFrostTip ? 2.4 : 2.8;
-          ctx.lineCap = 'round';
+          if (t > 0.68) {
+            ctx.strokeStyle = i % 2 === 0 ? '#69B558' : '#4C9844';
+          } else if (t > 0.35) {
+            ctx.strokeStyle = i % 2 === 0 ? '#2D7533' : '#215E28';
+          } else {
+            ctx.strokeStyle = '#133D1B';
+          }
+          ctx.lineWidth = 4.2;
           ctx.beginPath();
           ctx.moveTo(bx, by);
           ctx.lineTo(nx, ny);
           ctx.stroke();
         }
       }
+
+      // Soft upturned fresh-green tip rosette at end of twig
+      ctx.fillStyle = '#6DB85C';
+      ctx.beginPath();
+      ctx.arc(endX, endY, 7, 0, Math.PI * 2);
+      ctx.fill();
     };
 
-    // Main central bough + 4 natural side-shoots
-    drawTwig(size * 0.5, size * 0.95, -Math.PI / 2, size * 0.84, 34);
-    drawTwig(size * 0.5, size * 0.78, -Math.PI / 2 - 0.52, size * 0.56, 26);
-    drawTwig(size * 0.5, size * 0.78, -Math.PI / 2 + 0.52, size * 0.56, 26);
-    drawTwig(size * 0.5, size * 0.52, -Math.PI / 2 - 0.42, size * 0.42, 22);
-    drawTwig(size * 0.5, size * 0.52, -Math.PI / 2 + 0.42, size * 0.42, 22);
+    // Dense fan of 9 overlapping fir sprays for ultra-plush velvety foliage
+    drawDenseFirSpray(size * 0.5, size * 0.96, -Math.PI / 2, size * 0.9, 46);
+    drawDenseFirSpray(size * 0.5, size * 0.88, -Math.PI / 2 - 0.68, size * 0.68, 36);
+    drawDenseFirSpray(size * 0.5, size * 0.88, -Math.PI / 2 + 0.68, size * 0.68, 36);
+    drawDenseFirSpray(size * 0.5, size * 0.72, -Math.PI / 2 - 0.56, size * 0.6, 34);
+    drawDenseFirSpray(size * 0.5, size * 0.72, -Math.PI / 2 + 0.56, size * 0.6, 34);
+    drawDenseFirSpray(size * 0.5, size * 0.54, -Math.PI / 2 - 0.44, size * 0.48, 28);
+    drawDenseFirSpray(size * 0.5, size * 0.54, -Math.PI / 2 + 0.44, size * 0.48, 28);
+    drawDenseFirSpray(size * 0.5, size * 0.36, -Math.PI / 2 - 0.32, size * 0.34, 22);
+    drawDenseFirSpray(size * 0.5, size * 0.36, -Math.PI / 2 + 0.32, size * 0.34, 22);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -138,20 +149,20 @@ function OrganicFeatheryTree({
     }> = [];
 
     const palette = [
-      new THREE.Color('#78A886'),
-      new THREE.Color('#8EBC9A'),
-      new THREE.Color('#A6CEB2'),
-      new THREE.Color('#C5DFD0'),
+      new THREE.Color('#8CE08A'),
+      new THREE.Color('#A0EA98'),
+      new THREE.Color('#B4F2A8'),
+      new THREE.Color('#C8F7BC'),
     ];
 
-    const whorls = 16;
+    const whorls = 26;
     let seed = 1;
 
     for (let w = 0; w < whorls; w++) {
       const t = w / (whorls - 1);
-      const y = 0.85 + t * 5.45;
+      const y = 0.72 + t * 5.62;
       const baseR = getTreeRadiusAtY(y);
-      const countInWhorl = Math.max(7, Math.round(22 * (1 - t * 0.65)));
+      const countInWhorl = Math.max(12, Math.round(34 * (1 - t * 0.55)));
 
       for (let i = 0; i < countInWhorl; i++) {
         seed++;
@@ -159,14 +170,14 @@ function OrganicFeatheryTree({
         const r2 = seededRandom(seed * 5 + 2);
         const r3 = seededRandom(seed * 5 + 3);
 
-        const angle = (i / countInWhorl) * Math.PI * 2 + w * 0.55 + (r1 - 0.5) * 0.25;
-        const innerOffset = baseR * (0.28 + r2 * 0.24);
+        const angle = (i / countInWhorl) * Math.PI * 2 + w * 0.55 + (r1 - 0.5) * 0.22;
+        const innerOffset = baseR * (0.24 + r2 * 0.26);
         const px = Math.cos(angle) * innerOffset;
         const pz = Math.sin(angle) * innerOffset;
-        const py = y + (r3 - 0.5) * 0.16;
+        const py = y + (r3 - 0.5) * 0.14;
 
-        const boughLen = Math.max(0.45, baseR * (0.72 + r1 * 0.25));
-        const boughWidth = boughLen * (0.78 + r2 * 0.24);
+        const boughLen = Math.max(0.54, baseR * (0.82 + r1 * 0.26));
+        const boughWidth = boughLen * (0.98 + r2 * 0.26);
 
         const dummy = new THREE.Object3D();
         dummy.position.set(px, py, pz);
@@ -2514,11 +2525,12 @@ function NordicLogCabin({
 }
 
 /**
- * Procedural photographic feathery Snow-Laden Alpine Spruce texture (256x512)
- * matching the tall slender frost-blanketed alpine trees in the user's photo.
+ * Procedural Snow-Flocked Christmas Pine texture (384x512) matching Image 1:
+ * plush starburst flocked-white branch rosettes with sage-green inner needle cores
+ * and deep shadowy crevices between thick powdery snow boughs.
  */
 function createAlpineSpruceTexture(): THREE.CanvasTexture {
-  const w = 256;
+  const w = 384;
   const h = 512;
   const canvas = document.createElement('canvas');
   canvas.width = w;
@@ -2529,66 +2541,147 @@ function createAlpineSpruceTexture(): THREE.CanvasTexture {
     ctx.clearRect(0, 0, w, h);
     const cx = w / 2;
 
-    // Slender dark timber trunk
-    ctx.strokeStyle = '#1E1A18';
-    ctx.lineWidth = 7;
+    // Helper to paint a single plush flocked-snow pine finger rosette
+    const drawFlockedFinger = (
+      x0: number,
+      y0: number,
+      angle: number,
+      len: number,
+      thick: number
+    ) => {
+      const x1 = x0 + Math.cos(angle) * len;
+      const y1 = y0 + Math.sin(angle) * len;
+
+      // Deep interior shadow under branch
+      ctx.strokeStyle = '#1C2C24';
+      ctx.lineWidth = thick + 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x0, y0 + 3);
+      ctx.lineTo(x1, y1 + 3);
+      ctx.stroke();
+
+      // Sage-green inner pine needles
+      ctx.strokeStyle = '#536D59';
+      ctx.lineWidth = thick;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+
+      // Powdery white flocked snow coating along top & outer tip of the branch finger
+      const puffs = Math.max(4, Math.floor(len / 9));
+      for (let p = 0; p <= puffs; p++) {
+        const pt = p / puffs;
+        const px = x0 + (x1 - x0) * pt;
+        const py = y0 + (y1 - y0) * pt;
+        const r = thick * (0.42 + pt * 0.25);
+        ctx.fillStyle = pt > 0.45 ? 'rgba(244, 248, 252, 0.96)' : 'rgba(218, 229, 236, 0.88)';
+        ctx.beginPath();
+        ctx.arc(px, py - 1.5, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    };
+
+    // Dark central interior silhouette
+    ctx.fillStyle = '#18241E';
     ctx.beginPath();
-    ctx.moveTo(cx, h * 0.98);
-    ctx.lineTo(cx, h * 0.08);
-    ctx.stroke();
+    ctx.moveTo(cx, h * 0.06);
+    ctx.lineTo(cx - w * 0.34, h * 0.93);
+    ctx.lineTo(cx + w * 0.34, h * 0.93);
+    ctx.closePath();
+    ctx.fill();
 
-    // 26 organic drooping feathery whorls from bottom to spire tip
-    const layers = 26;
-    for (let i = 0; i < layers; i++) {
-      const t = i / (layers - 1); // 0 bottom, 1 top
-      const y = h * (0.93 - t * 0.88);
-      const maxSpan = (1 - Math.pow(t, 0.85)) * (w * 0.44) + 8;
+    // 26 densely layered rows of outward-radiating flocked snow-pine rosettes
+    const rows = 26;
+    for (let row = 0; row < rows; row++) {
+      const t = row / (rows - 1);
+      const y = h * (0.91 - t * 0.84);
+      const halfWidth = (1 - Math.pow(t, 0.84)) * (w * 0.43) + 14;
+      const clusters = Math.max(3, Math.round(9 * (1 - t * 0.65)));
 
-      for (const side of [-1, 1]) {
-        const subBranches = 3;
-        for (let b = 0; b < subBranches; b++) {
-          const span = maxSpan * (0.65 + b * 0.18) * (0.85 + seededRandom(i * 19 + b * 7 + (side > 0 ? 1 : 0)) * 0.3);
-          const droop = 10 + (1 - t) * 18;
-          const endX = cx + side * span;
-          const endY = y + droop;
+      for (let c = 0; c < clusters; c++) {
+        const frac = clusters === 1 ? 0.5 : c / (clusters - 1);
+        const bx = cx + (frac - 0.5) * 2 * halfWidth * 0.82;
+        const by = y + (seededRandom(row * 31 + c * 7) - 0.5) * 14;
+        const fingerLen = (24 + (1 - t) * 28) * (0.85 + seededRandom(row * 17 + c * 11) * 0.3);
+        const fingerThick = 8.5 + (1 - t) * 5.5;
 
-          // Dark evergreen pine needles underneath
-          ctx.strokeStyle = i % 2 === 0 ? '#152B28' : '#1E3A36';
-          ctx.lineWidth = 5.5 - t * 2.5;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(cx, y + 3);
-          ctx.quadraticCurveTo(cx + side * span * 0.55, y + droop * 0.35 + 4, endX, endY + 4);
-          ctx.stroke();
-
-          // Fluffy heavy white-silver snow blanket resting on top of each bough
-          ctx.strokeStyle = b === 2 ? '#F4F9FF' : '#DCEBFB';
-          ctx.lineWidth = 6.2 - t * 2.8;
-          ctx.beginPath();
-          ctx.moveTo(cx, y - 1);
-          ctx.quadraticCurveTo(cx + side * span * 0.52, y + droop * 0.28 - 2, endX, endY - 1);
-          ctx.stroke();
-
-          // Feathery snow-frosted needle tufts along branch
-          const tufts = Math.max(3, Math.floor(span / 14));
-          for (let k = 1; k <= tufts; k++) {
-            const kt = k / tufts;
-            const tx = cx + side * span * kt;
-            const ty = y + droop * kt * kt;
-            ctx.fillStyle = k % 2 === 0 ? 'rgba(242, 248, 255, 0.94)' : 'rgba(205, 226, 245, 0.9)';
-            ctx.beginPath();
-            ctx.arc(tx, ty, 3.8 + (1 - t) * 3.2, 0, Math.PI * 2);
-            ctx.fill();
-          }
+        const baseAngle = (frac - 0.5) * 1.15 - Math.PI / 2;
+        for (let f = -2; f <= 2; f++) {
+          const fAngle = baseAngle + f * 0.42 + (seededRandom(row * 13 + c * 5 + f) - 0.5) * 0.16;
+          drawFlockedFinger(bx, by, fAngle, fingerLen * (1 - Math.abs(f) * 0.12), fingerThick);
         }
       }
     }
 
-    // Slender frost-tipped alpine spire top
-    ctx.fillStyle = '#F2F8FF';
+    drawFlockedFinger(cx, h * 0.12, -Math.PI / 2, 34, 9);
+    drawFlockedFinger(cx - 8, h * 0.15, -Math.PI / 2 - 0.38, 28, 8.5);
+    drawFlockedFinger(cx + 8, h * 0.15, -Math.PI / 2 + 0.38, 28, 8.5);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Procedural dense lush green Fraser Fir tree texture (384x512) matching Image 2
+ * for the glowing green lakeside trees.
+ */
+function createLushGreenFirTreeTexture(): THREE.CanvasTexture {
+  const w = 384;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    ctx.clearRect(0, 0, w, h);
+    const cx = w / 2;
+
+    ctx.fillStyle = '#0F3318';
     ctx.beginPath();
-    ctx.arc(cx, h * 0.045, 7, 0, Math.PI * 2);
+    ctx.moveTo(cx, h * 0.04);
+    ctx.quadraticCurveTo(cx - w * 0.32, h * 0.48, cx - w * 0.44, h * 0.96);
+    ctx.lineTo(cx + w * 0.44, h * 0.96);
+    ctx.quadraticCurveTo(cx + w * 0.32, h * 0.48, cx, h * 0.04);
+    ctx.closePath();
     ctx.fill();
+
+    const rows = 34;
+    for (let row = 0; row < rows; row++) {
+      const t = row / (rows - 1);
+      const y = h * (0.94 - t * 0.89);
+      const halfW = (1 - Math.pow(t, 0.85)) * (w * 0.44) + 10;
+      const tufts = Math.max(4, Math.round(16 * (1 - t * 0.65)));
+
+      for (let i = 0; i < tufts; i++) {
+        const frac = tufts === 1 ? 0.5 : i / (tufts - 1);
+        const tx = cx + (frac - 0.5) * 2 * halfW;
+        const ty = y + (seededRandom(row * 29 + i * 13) - 0.5) * 10;
+        const r = 10 + (1 - t) * 7;
+
+        ctx.fillStyle = '#113A1A';
+        ctx.beginPath();
+        ctx.arc(tx, ty + 4, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = i % 2 === 0 ? '#2A7231' : '#205D28';
+        ctx.beginPath();
+        ctx.arc(tx, ty, r * 0.9, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = t > 0.65 ? '#7EC670' : '#58A84C';
+        ctx.lineWidth = 3.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(tx, ty - 2, r * 0.55, Math.PI * 1.1, Math.PI * 1.9);
+        ctx.stroke();
+      }
+    }
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -3009,15 +3102,16 @@ function FestiveLightCanopy() {
  */
 function GlowingLakesideTrees() {
   const ledsRef = useRef<THREE.InstancedMesh>(null);
+  const firTex = useMemo(() => createLushGreenFirTreeTexture(), []);
 
   const treeSpecs = useMemo(
     () => [
-      { pos: [6.4, 0.08, 4.9] as [number, number, number], h: 3.1, r: 0.95 },
-      { pos: [8.4, 0.14, 3.6] as [number, number, number], h: 2.75, r: 0.85 },
-      { pos: [9.8, 0.25, 1.8] as [number, number, number], h: 2.45, r: 0.78 },
-      { pos: [-5.6, 0.22, 4.6] as [number, number, number], h: 2.95, r: 0.9 },
-      { pos: [-7.4, 0.42, -4.6] as [number, number, number], h: 2.8, r: 0.86 },
-      { pos: [7.2, 0.42, -4.8] as [number, number, number], h: 2.75, r: 0.84 },
+      { pos: [6.4, 0.08, 4.9] as [number, number, number], h: 3.3, r: 1.2 },
+      { pos: [8.4, 0.14, 3.6] as [number, number, number], h: 2.95, r: 1.1 },
+      { pos: [9.8, 0.25, 1.8] as [number, number, number], h: 2.65, r: 1.02 },
+      { pos: [-5.6, 0.22, 4.6] as [number, number, number], h: 3.15, r: 1.16 },
+      { pos: [-7.4, 0.42, -4.6] as [number, number, number], h: 3.0, r: 1.12 },
+      { pos: [7.2, 0.42, -4.8] as [number, number, number], h: 2.95, r: 1.1 },
     ],
     []
   );
@@ -3029,12 +3123,12 @@ function GlowingLakesideTrees() {
     const snowWhite = new THREE.Color('#F2FFF8');
 
     treeSpecs.forEach((tree, tIdx) => {
-      const bulbsPerTree = 64;
+      const bulbsPerTree = 96;
       for (let i = 0; i < bulbsPerTree; i++) {
         const t = i / (bulbsPerTree - 1);
-        const y = tree.pos[1] + 0.25 + t * (tree.h - 0.3);
-        const radius = (1 - t * 0.92) * tree.r + 0.04;
-        const theta = t * Math.PI * 2 * 6.5 + tIdx * 1.4;
+        const y = tree.pos[1] + 0.22 + t * (tree.h - 0.25);
+        const radius = (1 - t * 0.9) * tree.r + 0.05;
+        const theta = t * Math.PI * 2 * 8.2 + tIdx * 1.4;
 
         const c = i % 4 === 0 ? snowWhite : i % 2 === 0 ? brightMint : emerald;
         list.push({
@@ -3075,21 +3169,28 @@ function GlowingLakesideTrees() {
 
   return (
     <group>
-      {/* Evergreen silhouettes + glowing white-emerald apex stars */}
+      {/* Lush dense green Fraser Fir trees (matching Image 2) + glowing apex stars */}
       {treeSpecs.map((tree, idx) => (
         <group key={idx} position={tree.pos}>
-          <mesh position={[0, tree.h / 2 + 0.12, 0]} castShadow>
-            <coneGeometry args={[tree.r, tree.h, 14]} />
-            <meshStandardMaterial color="#0A2E1E" roughness={0.85} />
-          </mesh>
-          <mesh position={[0, tree.h + 0.22, 0]}>
-            <octahedronGeometry args={[0.14, 0]} />
+          {[0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4].map((rotY, pIdx) => (
+            <mesh key={pIdx} position={[0, tree.h * 0.52, 0]} rotation={[0, rotY, 0]}>
+              <planeGeometry args={[tree.r * 2.25, tree.h * 1.06]} />
+              <meshStandardMaterial
+                map={firTex}
+                alphaTest={0.32}
+                side={THREE.DoubleSide}
+                roughness={0.82}
+              />
+            </mesh>
+          ))}
+          <mesh position={[0, tree.h + 0.14, 0]}>
+            <octahedronGeometry args={[0.15, 0]} />
             <meshBasicMaterial color="#E6FFF4" toneMapped={false} />
           </mesh>
         </group>
       ))}
 
-      {/* 384 Sparkling Emerald & White LED Bulbs */}
+      {/* 576 Sparkling Emerald & White LED Bulbs */}
       <instancedMesh ref={ledsRef} args={[undefined, undefined, ledData.length]}>
         <sphereGeometry args={[1, 8, 8]} />
         <meshBasicMaterial toneMapped={false} />
