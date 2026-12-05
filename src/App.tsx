@@ -40,6 +40,7 @@ import type {
 
 export default function App() {
   const [cameraResetTrigger, setCameraResetTrigger] = useState(0);
+  const [fireworkTrigger, setFireworkTrigger] = useState(0);
   const [isMuted, setIsMuted] = useState(true);
 
   const [isMobile, setIsMobile] = useState(() =>
@@ -191,6 +192,15 @@ export default function App() {
     setCameraResetTrigger((prev) => prev + 1);
   }, []);
 
+  const handleLaunchFireworks = useCallback(() => {
+    setFireworkTrigger((prev) => prev + 1);
+    pushToast('Pháo hoa Giáng Sinh đã được bắn lên bầu trời 🎆', 'gold');
+  }, [pushToast]);
+
+  const handleFireworkBurst = useCallback(() => {
+    audioEngine.playFireworkBurst();
+  }, []);
+
   const handleTreeBranchClick = useCallback((position: [number, number, number]) => {
     setCustomBranchPosition(position);
     setHangModalOpen(true);
@@ -211,6 +221,7 @@ export default function App() {
         position: [created.pos_x, created.pos_y, created.pos_z],
         key: Date.now(),
       });
+      setFireworkTrigger((prev) => prev + 1);
       audioEngine.playOrnamentChime();
       pushToast(`Đã treo tấm thiệp của ${created.sender_name} lên cây thông ✨`, 'gold');
     },
@@ -307,6 +318,8 @@ export default function App() {
       <SceneCanvas
         isMobile={isMobile}
         cameraResetTrigger={cameraResetTrigger}
+        fireworkTrigger={fireworkTrigger}
+        onFireworkBurst={handleFireworkBurst}
         ornaments={ornaments}
         onlineCount={onlineUsers.length}
         onSelectOrnament={setSelectedOrnament}
@@ -321,6 +334,7 @@ export default function App() {
         socialBadgeCount={socialBadgeCount}
         isMuted={isMuted}
         onToggleAudio={handleToggleAudio}
+        onLaunchFireworks={handleLaunchFireworks}
         onResetCamera={handleResetCamera}
         onOpenShare={() => setShareOpen(true)}
         onOpenSocial={handleOpenSocial}

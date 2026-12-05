@@ -7,10 +7,13 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import type { OrnamentRecord } from '../../types';
 import { SnowParticles } from './SnowParticles';
 import { TreeScene } from './TreeScene';
+import { Fireworks } from './Fireworks';
 
 interface SceneCanvasProps {
   isMobile: boolean;
   cameraResetTrigger: number;
+  fireworkTrigger: number;
+  onFireworkBurst?: () => void;
   ornaments: OrnamentRecord[];
   onlineCount: number;
   onSelectOrnament: (ornament: OrnamentRecord) => void;
@@ -102,6 +105,8 @@ function CameraRig({
 export function SceneCanvas({
   isMobile,
   cameraResetTrigger,
+  fireworkTrigger,
+  onFireworkBurst,
   ornaments,
   onlineCount,
   onSelectOrnament,
@@ -180,6 +185,7 @@ export function SceneCanvas({
             speed={0.4}
           />
           <SnowParticles count={snowCount} opacity={0.82} />
+          <Fireworks salvoTrigger={fireworkTrigger} onBurst={onFireworkBurst} />
           <TreeScene
             ornaments={ornaments}
             onlineCount={onlineCount}

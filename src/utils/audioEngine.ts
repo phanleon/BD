@@ -145,6 +145,58 @@ class NoelAudioEngine {
       osc.stop(t + 1.55);
     });
   }
+
+  /**
+   * Soft festive firework pop & crackle SFX (pure Web Audio noise burst + low thump).
+   */
+  public playFireworkBurst(): void {
+    if (this.isMuted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus) return;
+
+    const now = ctx.currentTime;
+
+    // Warm distant low boom
+    const osc = ctx.createOscillator();
+    const boomGain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(115, now);
+    osc.frequency.exponentialRampToValueAtTime(36, now + 0.35);
+
+    boomGain.gain.setValueAtTime(0.0001, now);
+    boomGain.gain.linearRampToValueAtTime(0.09, now + 0.012);
+    boomGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+
+    osc.connect(boomGain);
+    boomGain.connect(this.sfxBus);
+    osc.start(now);
+    osc.stop(now + 0.45);
+
+    // Filtered sparkle crackle burst
+    const bufferSize = Math.floor(ctx.sampleRate * 0.45);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufferSize, 2.2);
+    }
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+
+    const bandpass = ctx.createBiquadFilter();
+    bandpass.type = 'bandpass';
+    bandpass.frequency.setValueAtTime(1800, now);
+    bandpass.Q.setValueAtTime(0.9, now);
+
+    const crackleGain = ctx.createGain();
+    crackleGain.gain.setValueAtTime(0.065, now);
+    crackleGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+
+    noise.connect(bandpass);
+    bandpass.connect(crackleGain);
+    crackleGain.connect(this.sfxBus);
+    noise.start(now);
+  }
 }
 
 export const audioEngine = new NoelAudioEngine();

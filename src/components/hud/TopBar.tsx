@@ -1,4 +1,5 @@
 import {
+  Flame,
   RotateCcw,
   Share2,
   Sparkles,
@@ -13,6 +14,7 @@ interface TopBarProps {
   socialBadgeCount: number;
   isMuted: boolean;
   onToggleAudio: () => void;
+  onLaunchFireworks: () => void;
   onResetCamera: () => void;
   onOpenShare: () => void;
   onOpenSocial: () => void;
@@ -24,6 +26,7 @@ export function TopBar({
   socialBadgeCount,
   isMuted,
   onToggleAudio,
+  onLaunchFireworks,
   onResetCamera,
   onOpenShare,
   onOpenSocial,
@@ -71,6 +74,17 @@ export function TopBar({
                 {socialBadgeCount}
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onLaunchFireworks}
+            title="Bắn pháo hoa Giáng Sinh"
+            aria-label="Bắn pháo hoa Giáng Sinh"
+            className="glass-hud flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-[#F5C76B] transition-all hover:border-[#F5C76B]/60 hover:bg-[#F5C76B]/15 sm:w-auto sm:gap-1.5 sm:px-3.5"
+          >
+            <Flame className="h-4 w-4 text-[#FF8C42]" />
+            <span className="hidden text-xs font-medium lg:inline">Pháo hoa</span>
           </button>
 
           <button
