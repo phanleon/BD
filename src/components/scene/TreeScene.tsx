@@ -1133,111 +1133,79 @@ function NorthernLights() {
 }
 
 /**
- * High-detail 3D Pixar-style Santa Claus with golden round glasses, bushy eyebrows,
- * multi-puff sculpted beard & mustache, flared velvet coat, hollow gold belt buckle,
- * curved drooping hat, and cheerfully waving articulated arm.
+ * Seated 3D Pixar-style Santa Claus matching the reference image:
+ * adorable rosy face, curled white mustache & lush beard, drooping red hat with pom-pom,
+ * seated in the sleigh holding the reins with one hand and waving cheerfully with the other!
  */
 function AnimatedSanta3D({ position }: { position: [number, number, number] }) {
-  const rightArmRef = useRef<THREE.Group>(null);
-  const leftArmRef = useRef<THREE.Group>(null);
+  const waveArmRef = useRef<THREE.Group>(null);
+  const reinArmRef = useRef<THREE.Group>(null);
   const headRef = useRef<THREE.Group>(null);
 
   const coatGeo = useMemo(() => {
     const pts = [
       new THREE.Vector2(0.0, 0.0),
-      new THREE.Vector2(0.36, 0.02),
-      new THREE.Vector2(0.38, 0.14),
+      new THREE.Vector2(0.37, 0.02),
+      new THREE.Vector2(0.39, 0.14),
       new THREE.Vector2(0.35, 0.34),
-      new THREE.Vector2(0.32, 0.56),
-      new THREE.Vector2(0.24, 0.72),
-      new THREE.Vector2(0.14, 0.78),
+      new THREE.Vector2(0.31, 0.56),
+      new THREE.Vector2(0.22, 0.7),
+      new THREE.Vector2(0.14, 0.76),
     ];
     return new THREE.LatheGeometry(pts, 20);
   }, []);
 
   useFrame((state) => {
     const t = state.clock.elapsedTime;
-    // Cheerful waving right arm!
-    if (rightArmRef.current) {
-      rightArmRef.current.rotation.z = 2.42 + Math.sin(t * 6.0) * 0.44;
-      rightArmRef.current.rotation.x = 0.28 + Math.cos(t * 6.0) * 0.14;
+    // Left arm gently waving cheerfully toward the viewer
+    if (waveArmRef.current) {
+      waveArmRef.current.rotation.z = 2.15 + Math.sin(t * 5.6) * 0.38;
+      waveArmRef.current.rotation.x = 0.25 + Math.cos(t * 5.6) * 0.12;
     }
-    // Left arm gently holding the golden reins
-    if (leftArmRef.current) {
-      leftArmRef.current.rotation.z = -0.4 + Math.sin(t * 3.4) * 0.12;
-      leftArmRef.current.rotation.x = -0.35;
+    // Right arm holding the curved dark reins forward
+    if (reinArmRef.current) {
+      reinArmRef.current.rotation.x = -1.15 + Math.sin(t * 3.6) * 0.08;
+      reinArmRef.current.rotation.z = -0.18;
     }
-    // Friendly head nod turning slightly toward the viewer
+    // Warm joyful head nod
     if (headRef.current) {
-      headRef.current.rotation.z = Math.sin(t * 3.0) * 0.08;
-      headRef.current.rotation.y = 0.32 + Math.sin(t * 1.9) * 0.16;
+      headRef.current.rotation.z = Math.sin(t * 2.8) * 0.07;
+      headRef.current.rotation.y = 0.18 + Math.sin(t * 1.8) * 0.14;
     }
   });
 
   return (
     <group position={position} rotation={[0, Math.PI / 2, 0]}>
-      {/* Detailed Shiny Black Boots with Gold Buckles & White Fur Cuffs */}
-      {[-0.14, 0.14].map((bx, idx) => (
-        <group key={idx} position={[bx, 0.16, 0]}>
-          <mesh castShadow>
-            <cylinderGeometry args={[0.095, 0.108, 0.3, 14]} />
-            <meshStandardMaterial color="#16161C" roughness={0.28} metalness={0.25} />
+      {/* Seated red trousers & black boots tucked into the sleigh */}
+      {[-0.14, 0.14].map((px, idx) => (
+        <group key={idx} position={[px, 0.24, 0.22]}>
+          <mesh rotation={[Math.PI / 2.2, 0, 0]}>
+            <capsuleGeometry args={[0.11, 0.28, 8, 12]} />
+            <meshStandardMaterial color="#B81426" roughness={0.6} />
           </mesh>
-          <mesh position={[0, -0.09, 0.075]} scale={[1.0, 0.75, 1.35]}>
-            <sphereGeometry args={[0.1, 14, 14]} />
-            <meshStandardMaterial color="#16161C" roughness={0.25} metalness={0.25} />
-          </mesh>
-          {/* Gold boot buckle */}
-          <mesh position={[0, 0.02, 0.105]}>
-            <boxGeometry args={[0.07, 0.055, 0.02]} />
-            <meshStandardMaterial color="#F5C76B" metalness={0.9} roughness={0.2} />
-          </mesh>
-          {/* White fur cuff */}
-          <mesh position={[0, 0.15, 0]} rotation={[Math.PI / 2, 0, 0]}>
-            <torusGeometry args={[0.1, 0.044, 10, 16]} />
-            <meshStandardMaterial color="#F8FBFF" roughness={0.86} />
+          <mesh position={[0, -0.06, 0.24]}>
+            <sphereGeometry args={[0.105, 12, 12]} />
+            <meshStandardMaterial color="#18161C" roughness={0.32} metalness={0.2} />
           </mesh>
         </group>
       ))}
 
-      {/* Red Velvet Pants */}
-      {[-0.14, 0.14].map((px, idx) => (
-        <mesh key={idx} position={[px, 0.42, 0]}>
-          <cylinderGeometry args={[0.115, 0.105, 0.3, 14]} />
-          <meshStandardMaterial color="#B81426" roughness={0.62} />
-        </mesh>
-      ))}
+      {/* Sculpted Velvet Crimson Santa Coat */}
+      <mesh geometry={coatGeo} position={[0, 0.28, 0]} castShadow>
+        <meshStandardMaterial color="#D41B30" roughness={0.54} metalness={0.05} />
+      </mesh>
+      {/* Thick Plush White Fur Coat Hem */}
+      <mesh position={[0, 0.31, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.37, 0.068, 10, 22]} />
+        <meshStandardMaterial color="#F9FCFF" roughness={0.88} />
+      </mesh>
 
-      {/* Sculpted Flared Velvet Santa Coat */}
-      <mesh geometry={coatGeo} position={[0, 0.48, 0]} castShadow>
-        <meshStandardMaterial color="#D41B30" roughness={0.56} metalness={0.06} />
+      {/* Thick Dark Leather Belt + Framed Gold Buckle */}
+      <mesh position={[0, 0.58, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.36, 0.052, 10, 24]} />
+        <meshStandardMaterial color="#241914" roughness={0.38} metalness={0.18} />
       </mesh>
-      {/* Plush White Fur Coat Hem, Collar & Vertical Trim */}
-      <mesh position={[0, 0.5, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.365, 0.058, 10, 22]} />
-        <meshStandardMaterial color="#F8FBFF" roughness={0.88} />
-      </mesh>
-      <mesh position={[0, 1.18, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.21, 0.052, 10, 18]} />
-        <meshStandardMaterial color="#F8FBFF" roughness={0.88} />
-      </mesh>
-      <RoundedBox args={[0.11, 0.66, 0.07]} radius={0.03} smoothness={2} position={[0, 0.85, 0.31]}>
-        <meshStandardMaterial color="#F8FBFF" roughness={0.88} />
-      </RoundedBox>
-      {/* Golden Coat Buttons */}
-      {[0.68, 0.98, 1.09].map((by, idx) => (
-        <mesh key={idx} position={[0, by, 0.35]}>
-          <sphereGeometry args={[0.025, 10, 10]} />
-          <meshStandardMaterial color="#F5C76B" metalness={0.92} roughness={0.18} />
-        </mesh>
-      ))}
-
-      {/* Black Leather Belt + Framed Hollow Golden Buckle */}
-      <mesh position={[0, 0.82, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.355, 0.048, 10, 24]} />
-        <meshStandardMaterial color="#18161A" roughness={0.35} metalness={0.22} />
-      </mesh>
-      <group position={[0, 0.82, 0.38]}>
+      <group position={[0, 0.58, 0.39]}>
         <mesh position={[0, 0.06, 0]}>
           <boxGeometry args={[0.16, 0.032, 0.045]} />
           <meshStandardMaterial color="#F5C76B" metalness={0.92} roughness={0.18} />
@@ -1256,139 +1224,109 @@ function AnimatedSanta3D({ position }: { position: [number, number, number] }) {
         </mesh>
       </group>
 
-      {/* Waving Right Arm with Fur Cuff & Mitten Thumb */}
-      <group ref={rightArmRef} position={[-0.34, 1.08, 0.04]}>
+      {/* Right Arm Reaching Forward Holding the Reins */}
+      <group ref={reinArmRef} position={[-0.32, 0.86, 0.05]}>
         <mesh position={[0, -0.18, 0]} castShadow>
-          <capsuleGeometry args={[0.088, 0.24, 8, 12]} />
-          <meshStandardMaterial color="#D41B30" roughness={0.56} />
+          <capsuleGeometry args={[0.092, 0.25, 8, 12]} />
+          <meshStandardMaterial color="#D41B30" roughness={0.54} />
         </mesh>
         <mesh position={[0, -0.34, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.09, 0.04, 8, 14]} />
-          <meshStandardMaterial color="#F8FBFF" roughness={0.88} />
-        </mesh>
-        {/* Black mitten + thumb */}
-        <mesh position={[0, -0.44, 0]}>
-          <sphereGeometry args={[0.095, 14, 14]} />
-          <meshStandardMaterial color="#1B1A20" roughness={0.4} />
-        </mesh>
-        <mesh position={[0.07, -0.41, 0.04]} rotation={[0, 0, -0.6]}>
-          <capsuleGeometry args={[0.032, 0.06, 6, 8]} />
-          <meshStandardMaterial color="#1B1A20" roughness={0.4} />
-        </mesh>
-      </group>
-
-      {/* Left Arm Holding Reins */}
-      <group ref={leftArmRef} position={[0.34, 1.08, 0.04]}>
-        <mesh position={[0, -0.18, 0]} castShadow>
-          <capsuleGeometry args={[0.088, 0.24, 8, 12]} />
-          <meshStandardMaterial color="#D41B30" roughness={0.56} />
-        </mesh>
-        <mesh position={[0, -0.34, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.09, 0.04, 8, 14]} />
-          <meshStandardMaterial color="#F8FBFF" roughness={0.88} />
+          <torusGeometry args={[0.094, 0.045, 8, 14]} />
+          <meshStandardMaterial color="#F9FCFF" roughness={0.88} />
         </mesh>
         <mesh position={[0, -0.44, 0]}>
           <sphereGeometry args={[0.095, 14, 14]} />
-          <meshStandardMaterial color="#1B1A20" roughness={0.4} />
+          <meshStandardMaterial color="#2C1D18" roughness={0.42} />
         </mesh>
       </group>
 
-      {/* Expressive Detailed Santa Head */}
-      <group ref={headRef} position={[0, 1.38, 0.02]}>
-        {/* Warm sculpted face + ears */}
+      {/* Left Arm Raised Waving Happily */}
+      <group ref={waveArmRef} position={[0.32, 0.86, 0.05]}>
+        <mesh position={[0, -0.18, 0]} castShadow>
+          <capsuleGeometry args={[0.092, 0.24, 8, 12]} />
+          <meshStandardMaterial color="#D41B30" roughness={0.54} />
+        </mesh>
+        <mesh position={[0, -0.34, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.094, 0.045, 8, 14]} />
+          <meshStandardMaterial color="#F9FCFF" roughness={0.88} />
+        </mesh>
+        <mesh position={[0, -0.44, 0]}>
+          <sphereGeometry args={[0.095, 14, 14]} />
+          <meshStandardMaterial color="#2C1D18" roughness={0.42} />
+        </mesh>
+      </group>
+
+      {/* Adorable Pixar-Style Santa Head */}
+      <group ref={headRef} position={[0, 1.15, 0.04]}>
         <mesh castShadow>
-          <sphereGeometry args={[0.23, 20, 20]} />
-          <meshStandardMaterial color="#FFCCB0" roughness={0.62} />
+          <sphereGeometry args={[0.24, 20, 20]} />
+          <meshStandardMaterial color="#FFCCB0" roughness={0.6} />
         </mesh>
-        {[-0.22, 0.22].map((ex, idx) => (
-          <mesh key={idx} position={[ex, 0.0, -0.02]}>
-            <sphereGeometry args={[0.052, 10, 10]} />
-            <meshStandardMaterial color="#F7BFA0" roughness={0.65} />
-          </mesh>
-        ))}
 
-        {/* Eyes with Catchlights, Golden Round Glasses, Bushy Eyebrows & Rosy Cheeks */}
+        {/* Expressive Eyes with Catchlights, White Eyebrows & Rosy Cheeks */}
         {[-1, 1].map((side) => (
           <group key={side}>
-            {/* Eye + white sparkle */}
-            <mesh position={[side * 0.075, 0.045, 0.2]}>
-              <sphereGeometry args={[0.026, 10, 10]} />
-              <meshStandardMaterial color="#16141A" roughness={0.15} />
+            <mesh position={[side * 0.075, 0.045, 0.21]}>
+              <sphereGeometry args={[0.028, 10, 10]} />
+              <meshStandardMaterial color="#18141A" roughness={0.15} />
             </mesh>
-            <mesh position={[side * 0.082, 0.055, 0.222]}>
-              <sphereGeometry args={[0.009, 6, 6]} />
+            <mesh position={[side * 0.083, 0.056, 0.233]}>
+              <sphereGeometry args={[0.01, 6, 6]} />
               <meshBasicMaterial color="#FFFFFF" />
             </mesh>
-            {/* Golden wire-rimmed glasses */}
-            <mesh position={[side * 0.075, 0.045, 0.225]}>
-              <torusGeometry args={[0.048, 0.008, 8, 18]} />
-              <meshStandardMaterial color="#F5C76B" metalness={0.92} roughness={0.18} />
-            </mesh>
-            {/* Bushy white eyebrow */}
-            <mesh position={[side * 0.078, 0.11, 0.2]} rotation={[0, 0, -side * 0.15]}>
-              <capsuleGeometry args={[0.02, 0.055, 6, 8]} />
+            <mesh position={[side * 0.078, 0.105, 0.21]} rotation={[0, 0, -side * 0.14]}>
+              <capsuleGeometry args={[0.02, 0.052, 6, 8]} />
               <meshStandardMaterial color="#FFFFFF" roughness={0.85} />
             </mesh>
-            {/* Warm rosy cheek */}
-            <mesh position={[side * 0.125, -0.02, 0.185]}>
-              <sphereGeometry args={[0.042, 10, 10]} />
-              <meshStandardMaterial color="#FF8A96" roughness={0.8} />
+            <mesh position={[side * 0.13, -0.02, 0.195]}>
+              <sphereGeometry args={[0.045, 10, 10]} />
+              <meshStandardMaterial color="#FF8A96" roughness={0.78} />
             </mesh>
           </group>
         ))}
-        {/* Glasses nose bridge */}
-        <mesh position={[0, 0.045, 0.228]} rotation={[0, 0, Math.PI / 2]}>
-          <cylinderGeometry args={[0.006, 0.006, 0.055, 8]} />
-          <meshStandardMaterial color="#F5C76B" metalness={0.92} roughness={0.18} />
+
+        {/* Cute Round Nose */}
+        <mesh position={[0, 0.0, 0.245]}>
+          <sphereGeometry args={[0.044, 12, 12]} />
+          <meshStandardMaterial color="#F28A7A" roughness={0.55} />
         </mesh>
 
-        {/* Warm Button Nose & Happy Smile */}
-        <mesh position={[0, 0.0, 0.235]}>
-          <sphereGeometry args={[0.042, 12, 12]} />
-          <meshStandardMaterial color="#F28A7A" roughness={0.58} />
-        </mesh>
-        <mesh position={[0, -0.09, 0.2]}>
-          <sphereGeometry args={[0.032, 10, 10]} />
-          <meshStandardMaterial color="#7A1822" roughness={0.7} />
-        </mesh>
-
-        {/* Layered Fluffy Sculpted White Beard & Handlebar Mustache */}
+        {/* Full Scalloped White Beard & Curled Handlebar Mustache */}
         {[
-          [0, -0.17, 0.17, 0.15],
-          [-0.1, -0.13, 0.15, 0.12],
-          [0.1, -0.13, 0.15, 0.12],
-          [0, -0.26, 0.14, 0.125],
-          [-0.15, -0.05, 0.1, 0.1],
-          [0.15, -0.05, 0.1, 0.1],
+          [0, -0.18, 0.17, 0.165],
+          [-0.11, -0.14, 0.15, 0.135],
+          [0.11, -0.14, 0.15, 0.135],
+          [0, -0.27, 0.14, 0.13],
+          [-0.16, -0.05, 0.1, 0.11],
+          [0.16, -0.05, 0.1, 0.11],
         ].map(([bx, by, bz, br], idx) => (
           <mesh key={idx} position={[bx, by, bz]}>
             <sphereGeometry args={[br, 14, 14]} />
             <meshStandardMaterial color="#F9FCFF" roughness={0.88} />
           </mesh>
         ))}
-        {/* Curved Mustache */}
         {[-1, 1].map((side) => (
-          <mesh key={side} position={[side * 0.075, -0.055, 0.22]} rotation={[0, 0, side * 0.35]}>
-            <capsuleGeometry args={[0.036, 0.07, 6, 10]} />
+          <mesh key={side} position={[side * 0.082, -0.055, 0.23]} rotation={[0, 0, side * 0.32]}>
+            <capsuleGeometry args={[0.038, 0.075, 6, 10]} />
             <meshStandardMaterial color="#FFFFFF" roughness={0.85} />
           </mesh>
         ))}
 
-        {/* Plush Curved Santa Hat with White Fur Brim & Pom-Pom */}
+        {/* Drooping Red Santa Hat with Thick White Fur Trim & Trailing Pom-Pom */}
         <mesh position={[0, 0.14, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.225, 0.065, 12, 22]} />
-          <meshStandardMaterial color="#F8FBFF" roughness={0.88} />
+          <torusGeometry args={[0.235, 0.072, 12, 22]} />
+          <meshStandardMaterial color="#F9FCFF" roughness={0.88} />
         </mesh>
-        <mesh position={[-0.04, 0.32, -0.03]} rotation={[0.16, 0, 0.25]}>
-          <coneGeometry args={[0.215, 0.38, 16]} />
-          <meshStandardMaterial color="#D41B30" roughness={0.56} />
+        <mesh position={[0, 0.3, -0.06]} rotation={[-0.35, 0, 0]}>
+          <coneGeometry args={[0.22, 0.38, 16]} />
+          <meshStandardMaterial color="#D41B30" roughness={0.54} />
         </mesh>
-        <mesh position={[-0.17, 0.44, -0.09]} rotation={[0.25, 0, 1.05]}>
-          <coneGeometry args={[0.11, 0.28, 14]} />
-          <meshStandardMaterial color="#C8182C" roughness={0.58} />
+        <mesh position={[0, 0.28, -0.26]} rotation={[-1.35, 0, 0]}>
+          <coneGeometry args={[0.115, 0.26, 14]} />
+          <meshStandardMaterial color="#C8182C" roughness={0.56} />
         </mesh>
-        <mesh position={[-0.3, 0.38, -0.12]}>
-          <sphereGeometry args={[0.074, 14, 14]} />
+        <mesh position={[0, 0.15, -0.38]}>
+          <sphereGeometry args={[0.078, 14, 14]} />
           <meshStandardMaterial color="#FFFFFF" roughness={0.88} />
         </mesh>
       </group>
@@ -1397,9 +1335,10 @@ function AnimatedSanta3D({ position }: { position: [number, number, number] }) {
 }
 
 /**
- * High-detail 3D Pixar-style Reindeer with sculpted curved antlers (TubeGeometry),
- * two-joint articulated galloping legs, leather harness with brass buckles,
- * red & gold jingle-bell collar, expressive eyes with catchlights, pink-lined ears & wagging tail!
+ * High-detail 3D Pixar-style Reindeer matching the reference image:
+ * lush evergreen pine wreath collar with red holly berries & crimson bow,
+ * red & gold saddle harness with brass jingle bells, graceful tall antlers,
+ * happy smiling face, pink-lined ears, leaping front legs & wagging tail!
  */
 function AnimatedReindeer3D({ position }: { position: [number, number, number] }) {
   const headRef = useRef<THREE.Group>(null);
@@ -1409,67 +1348,67 @@ function AnimatedReindeer3D({ position }: { position: [number, number, number] }
   const blLegRef = useRef<THREE.Group>(null);
   const brLegRef = useRef<THREE.Group>(null);
 
-  // Curved natural branching antler beam using TubeGeometry
   const antlerMainGeo = useMemo(() => {
     const curve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(-0.04, 0.22, 0.08),
-      new THREE.Vector3(0.02, 0.46, 0.16),
-      new THREE.Vector3(0.12, 0.68, 0.18),
+      new THREE.Vector3(-0.04, 0.24, 0.1),
+      new THREE.Vector3(0.04, 0.52, 0.2),
+      new THREE.Vector3(0.16, 0.78, 0.22),
     ]);
-    return new THREE.TubeGeometry(curve, 18, 0.028, 8, false);
+    return new THREE.TubeGeometry(curve, 20, 0.03, 8, false);
   }, []);
 
   const antlerBranch1Geo = useMemo(() => {
     const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-0.02, 0.22, 0.08),
-      new THREE.Vector3(0.12, 0.34, 0.12),
-      new THREE.Vector3(0.22, 0.48, 0.1),
+      new THREE.Vector3(-0.02, 0.24, 0.1),
+      new THREE.Vector3(0.14, 0.36, 0.14),
+      new THREE.Vector3(0.26, 0.52, 0.12),
     ]);
-    return new THREE.TubeGeometry(curve, 12, 0.02, 8, false);
+    return new THREE.TubeGeometry(curve, 12, 0.022, 8, false);
   }, []);
 
   const antlerBranch2Geo = useMemo(() => {
     const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0.02, 0.44, 0.15),
-      new THREE.Vector3(-0.1, 0.56, 0.2),
-      new THREE.Vector3(-0.14, 0.7, 0.22),
+      new THREE.Vector3(0.04, 0.48, 0.19),
+      new THREE.Vector3(-0.1, 0.62, 0.24),
+      new THREE.Vector3(-0.14, 0.78, 0.26),
     ]);
-    return new THREE.TubeGeometry(curve, 12, 0.018, 8, false);
+    return new THREE.TubeGeometry(curve, 12, 0.02, 8, false);
   }, []);
 
   useFrame((state) => {
     const t = state.clock.elapsedTime;
-    const gallop = Math.sin(t * 7.2);
-    const gallopOpp = Math.sin(t * 7.2 + Math.PI);
+    const gallop = Math.sin(t * 7.0);
+    const gallopOpp = Math.sin(t * 7.0 + Math.PI);
 
-    if (flLegRef.current) flLegRef.current.rotation.z = 0.28 + gallop * 0.56;
-    if (frLegRef.current) frLegRef.current.rotation.z = 0.28 + gallopOpp * 0.56;
-    if (blLegRef.current) blLegRef.current.rotation.z = -0.28 + gallopOpp * 0.52;
-    if (brLegRef.current) brLegRef.current.rotation.z = -0.28 + gallop * 0.52;
+    // Classic joyous mid-air leaping front legs & prancing back legs
+    if (flLegRef.current) flLegRef.current.rotation.z = 0.58 + gallop * 0.42;
+    if (frLegRef.current) frLegRef.current.rotation.z = 0.42 + gallopOpp * 0.42;
+    if (blLegRef.current) blLegRef.current.rotation.z = -0.22 + gallopOpp * 0.45;
+    if (brLegRef.current) brLegRef.current.rotation.z = -0.22 + gallop * 0.45;
 
     if (headRef.current) {
-      headRef.current.rotation.z = Math.sin(t * 4.5) * 0.14;
-      headRef.current.rotation.y = Math.sin(t * 2.2) * 0.2;
+      headRef.current.rotation.z = Math.sin(t * 4.2) * 0.12;
+      headRef.current.rotation.y = Math.sin(t * 2.1) * 0.16;
     }
     if (tailRef.current) {
       tailRef.current.rotation.x = Math.sin(t * 11.0) * 0.48;
     }
   });
 
-  const furColor = '#9E663B';
-  const furLight = '#C79367';
-  const creamColor = '#F2E2CC';
-  const antlerColor = '#4D2D19';
+  const furColor = '#A86135';
+  const furLight = '#CC8B5E';
+  const creamColor = '#F5E8D6';
+  const antlerColor = '#54341E';
 
   return (
     <group position={position}>
-      {/* Contoured Caramel-Brown Body + Soft Cream Chest & Belly */}
+      {/* Contoured Golden-Brown Body + Cream Belly & Tall Throat Blaze */}
       <mesh position={[0, 0.9, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
-        <capsuleGeometry args={[0.28, 0.62, 10, 18]} />
-        <meshStandardMaterial color={furColor} roughness={0.72} />
+        <capsuleGeometry args={[0.29, 0.62, 10, 18]} />
+        <meshStandardMaterial color={furColor} roughness={0.7} />
       </mesh>
-      <mesh position={[0.3, 0.85, 0]}>
+      <mesh position={[0.31, 0.88, 0]}>
         <sphereGeometry args={[0.25, 16, 16]} />
         <meshStandardMaterial color={creamColor} roughness={0.82} />
       </mesh>
@@ -1478,135 +1417,161 @@ function AnimatedReindeer3D({ position }: { position: [number, number, number] }
         <meshStandardMaterial color={creamColor} roughness={0.82} />
       </mesh>
 
-      {/* Leather Saddle Harness Strap with Brass Buckles */}
-      <mesh position={[0.02, 0.9, 0]} rotation={[0, Math.PI / 2, 0]}>
-        <torusGeometry args={[0.29, 0.036, 8, 22]} />
-        <meshStandardMaterial color="#2D1B12" roughness={0.42} metalness={0.2} />
+      {/* Red & Gold Trim Saddle Harness Strap with Shiny Golden Bells */}
+      <mesh position={[-0.02, 0.9, 0]} rotation={[0, Math.PI / 2, 0]}>
+        <torusGeometry args={[0.305, 0.048, 8, 24]} />
+        <meshStandardMaterial color="#C8182C" roughness={0.45} />
       </mesh>
-      {[-0.29, 0.29].map((bz, idx) => (
-        <mesh key={idx} position={[0.02, 0.92, bz]}>
-          <boxGeometry args={[0.08, 0.08, 0.03]} />
-          <meshStandardMaterial color="#F5C76B" metalness={0.9} roughness={0.2} />
+      {[-0.06, 0.02].map((ox, idx) => (
+        <mesh key={idx} position={[ox, 0.9, 0]} rotation={[0, Math.PI / 2, 0]}>
+          <torusGeometry args={[0.31, 0.012, 8, 24]} />
+          <meshStandardMaterial color="#F5C76B" metalness={0.92} roughness={0.18} />
+        </mesh>
+      ))}
+      {[-0.31, 0.31].map((bz, idx) => (
+        <mesh key={idx} position={[-0.02, 0.92, bz]}>
+          <sphereGeometry args={[0.065, 12, 12]} />
+          <meshStandardMaterial color="#F5C76B" metalness={0.92} roughness={0.18} />
         </mesh>
       ))}
 
-      {/* Crimson Velvet & Gold Jingle-Bell Collar */}
-      <group position={[0.37, 1.04, 0]} rotation={[0, 0, -0.45]}>
+      {/* Lush Evergreen Pine Wreath Collar with Red Holly Berries & Crimson Bow! */}
+      <group position={[0.36, 1.05, 0]} rotation={[0, 0, -0.45]}>
         <mesh rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.225, 0.048, 10, 20]} />
-          <meshStandardMaterial color="#C8182C" roughness={0.48} />
+          <torusGeometry args={[0.25, 0.095, 10, 22]} />
+          <meshStandardMaterial color="#15592D" roughness={0.82} />
         </mesh>
-        {[0, 1, 2, 3, 4, 5, 6, 7].map((b) => {
-          const a = (b / 8) * Math.PI * 2;
-          return (
-            <mesh key={b} position={[Math.cos(a) * 0.24, 0, Math.sin(a) * 0.24]}>
-              <sphereGeometry args={[0.042, 10, 10]} />
-              <meshStandardMaterial color="#F5C76B" metalness={0.92} roughness={0.18} />
+        {/* Red holly berry clusters around the wreath */}
+        {[0.5, 1.7, 3.0, 4.3, 5.5].map((a, idx) => (
+          <group key={idx} position={[Math.cos(a) * 0.28, 0.03, Math.sin(a) * 0.28]}>
+            <mesh position={[0, 0, 0]}>
+              <sphereGeometry args={[0.036, 8, 8]} />
+              <meshStandardMaterial color="#E01E37" roughness={0.35} />
             </mesh>
-          );
-        })}
+            <mesh position={[0.035, 0.02, 0.02]}>
+              <sphereGeometry args={[0.032, 8, 8]} />
+              <meshStandardMaterial color="#E01E37" roughness={0.35} />
+            </mesh>
+          </group>
+        ))}
+        {/* Big Crimson Ribbon Bow at Front of Wreath */}
+        <group position={[0.3, -0.02, 0]} rotation={[0, Math.PI / 2, 0]}>
+          <mesh position={[-0.075, 0, 0]} rotation={[0, 0, 0.35]}>
+            <torusGeometry args={[0.065, 0.024, 8, 14]} />
+            <meshStandardMaterial color="#D41B30" roughness={0.42} />
+          </mesh>
+          <mesh position={[0.075, 0, 0]} rotation={[0, 0, -0.35]}>
+            <torusGeometry args={[0.065, 0.024, 8, 14]} />
+            <meshStandardMaterial color="#D41B30" roughness={0.42} />
+          </mesh>
+          <mesh>
+            <sphereGeometry args={[0.035, 8, 8]} />
+            <meshStandardMaterial color="#E01E37" roughness={0.4} />
+          </mesh>
+        </group>
       </group>
 
-      {/* Wagging Fluffy Cream-Tipped Tail */}
-      <mesh ref={tailRef} position={[-0.5, 1.04, 0]} rotation={[0, 0, 0.6]}>
-        <coneGeometry args={[0.085, 0.26, 10]} />
-        <meshStandardMaterial color={creamColor} roughness={0.85} />
+      {/* Wagging Tufted Tail */}
+      <mesh ref={tailRef} position={[-0.5, 1.08, 0]} rotation={[0, 0, 0.55]}>
+        <coneGeometry args={[0.095, 0.28, 10]} />
+        <meshStandardMaterial color={furColor} roughness={0.8} />
       </mesh>
 
-      {/* Arched Muscular Neck */}
-      <mesh position={[0.42, 1.2, 0]} rotation={[0, 0, -0.32]} castShadow>
-        <cylinderGeometry args={[0.145, 0.2, 0.5, 14]} />
-        <meshStandardMaterial color={furColor} roughness={0.72} />
+      {/* Arched Neck with White Throat Front */}
+      <mesh position={[0.42, 1.24, 0]} rotation={[0, 0, -0.25]} castShadow>
+        <cylinderGeometry args={[0.15, 0.21, 0.54, 14]} />
+        <meshStandardMaterial color={furColor} roughness={0.7} />
+      </mesh>
+      <mesh position={[0.5, 1.22, 0]} rotation={[0, 0, -0.25]} scale={[0.7, 1, 0.8]}>
+        <cylinderGeometry args={[0.12, 0.16, 0.46, 12]} />
+        <meshStandardMaterial color={creamColor} roughness={0.82} />
       </mesh>
 
-      {/* Expressive Animated Head with Curved Antlers & Pink-Lined Ears */}
-      <group ref={headRef} position={[0.53, 1.48, 0]}>
+      {/* Expressive Smiling Reindeer Head */}
+      <group ref={headRef} position={[0.52, 1.54, 0]}>
         <mesh castShadow>
-          <sphereGeometry args={[0.21, 18, 18]} />
-          <meshStandardMaterial color={furColor} roughness={0.72} />
+          <sphereGeometry args={[0.215, 18, 18]} />
+          <meshStandardMaterial color={furColor} roughness={0.7} />
         </mesh>
-        {/* Sculpted Soft Cream Muzzle */}
+        {/* Snout + Smiling Open Mouth */}
         <mesh position={[0.21, -0.04, 0]} rotation={[0, 0, Math.PI / 2]}>
           <capsuleGeometry args={[0.105, 0.16, 8, 14]} />
-          <meshStandardMaterial color={furLight} roughness={0.75} />
+          <meshStandardMaterial color={furLight} roughness={0.74} />
         </mesh>
-        <mesh position={[0.22, -0.09, 0]} scale={[1.1, 0.7, 0.9]}>
-          <sphereGeometry args={[0.09, 12, 12]} />
-          <meshStandardMaterial color={creamColor} roughness={0.82} />
+        <mesh position={[0.23, -0.1, 0]} scale={[1.1, 0.65, 0.9]}>
+          <sphereGeometry args={[0.088, 12, 12]} />
+          <meshStandardMaterial color="#4D191E" roughness={0.6} />
         </mesh>
-        {/* Glowing Rudolph Ruby Nose */}
-        <mesh position={[0.34, -0.015, 0]}>
-          <sphereGeometry args={[0.06, 14, 14]} />
-          <meshBasicMaterial color="#FF4258" toneMapped={false} />
+        {/* Glossy Dark-Brown Cute Nose */}
+        <mesh position={[0.34, -0.015, 0]} scale={[1.0, 0.82, 1.15]}>
+          <sphereGeometry args={[0.062, 14, 14]} />
+          <meshStandardMaterial color="#3B241B" roughness={0.22} metalness={0.18} />
         </mesh>
 
-        {/* Expressive Layered Eyes, Pink-Lined Ears & Curved Sculpted Antlers */}
+        {/* Large Warm Expressive Eyes, Pink-Lined Ears & Tall Antlers */}
         {[-1, 1].map((side) => (
           <group key={side}>
-            {/* Sclera + Iris + Pupil + White Catchlight */}
-            <mesh position={[0.12, 0.065, side * 0.145]}>
-              <sphereGeometry args={[0.048, 12, 12]} />
-              <meshStandardMaterial color="#FFFFFF" roughness={0.18} />
+            <mesh position={[0.12, 0.065, side * 0.15]}>
+              <sphereGeometry args={[0.055, 12, 12]} />
+              <meshStandardMaterial color="#FFFFFF" roughness={0.16} />
             </mesh>
-            <mesh position={[0.155, 0.065, side * 0.158]}>
-              <sphereGeometry args={[0.032, 10, 10]} />
-              <meshStandardMaterial color="#3B2010" roughness={0.2} />
+            <mesh position={[0.16, 0.065, side * 0.165]}>
+              <sphereGeometry args={[0.036, 10, 10]} />
+              <meshStandardMaterial color="#2E180B" roughness={0.18} />
             </mesh>
-            <mesh position={[0.172, 0.075, side * 0.168]}>
-              <sphereGeometry args={[0.012, 8, 8]} />
+            <mesh position={[0.18, 0.078, side * 0.176]}>
+              <sphereGeometry args={[0.014, 8, 8]} />
               <meshBasicMaterial color="#FFFFFF" />
             </mesh>
 
-            {/* Perky Ear + Soft Pink Inner Ear */}
-            <group position={[-0.04, 0.14, side * 0.19]} rotation={[side * 0.48, 0, -0.32]}>
+            {/* Pink-lined Ear */}
+            <group position={[-0.06, 0.14, side * 0.2]} rotation={[side * 0.55, 0, -0.38]}>
               <mesh>
-                <coneGeometry args={[0.068, 0.22, 10]} />
+                <coneGeometry args={[0.072, 0.24, 10]} />
                 <meshStandardMaterial color={furColor} roughness={0.78} />
               </mesh>
-              <mesh position={[0.025, 0, 0]} scale={[0.55, 0.72, 0.55]}>
-                <coneGeometry args={[0.058, 0.18, 8]} />
-                <meshStandardMaterial color="#EFA7A7" roughness={0.8} />
+              <mesh position={[0.025, 0, 0]} scale={[0.58, 0.72, 0.58]}>
+                <coneGeometry args={[0.062, 0.19, 8]} />
+                <meshStandardMaterial color="#F2A9A9" roughness={0.8} />
               </mesh>
             </group>
 
-            {/* Smooth Curved Branching Antlers (TubeGeometry) */}
-            <group position={[0.0, 0.17, side * 0.06]} scale={[1, 1, side]}>
+            {/* Tall Graceful Branching Antlers */}
+            <group position={[0.0, 0.18, side * 0.06]} scale={[1, 1, side]}>
               <mesh geometry={antlerMainGeo}>
-                <meshStandardMaterial color={antlerColor} roughness={0.68} />
+                <meshStandardMaterial color={antlerColor} roughness={0.65} />
               </mesh>
               <mesh geometry={antlerBranch1Geo}>
-                <meshStandardMaterial color={antlerColor} roughness={0.68} />
+                <meshStandardMaterial color={antlerColor} roughness={0.65} />
               </mesh>
               <mesh geometry={antlerBranch2Geo}>
-                <meshStandardMaterial color={antlerColor} roughness={0.68} />
+                <meshStandardMaterial color={antlerColor} roughness={0.65} />
               </mesh>
             </group>
           </group>
         ))}
       </group>
 
-      {/* 4 Two-Segment Articulated Prancing Legs with Knee Joints & Hooves */}
+      {/* 4 Two-Segment Articulated Leaping Legs with Dark Hooves */}
       {[
-        { ref: flLegRef, pos: [0.3, 0.7, 0.17] as [number, number, number], kneeBend: -0.35 },
-        { ref: frLegRef, pos: [0.3, 0.7, -0.17] as [number, number, number], kneeBend: -0.35 },
+        { ref: flLegRef, pos: [0.3, 0.72, 0.17] as [number, number, number], kneeBend: -0.95 },
+        { ref: frLegRef, pos: [0.3, 0.72, -0.17] as [number, number, number], kneeBend: -0.85 },
         { ref: blLegRef, pos: [-0.32, 0.7, 0.17] as [number, number, number], kneeBend: 0.28 },
         { ref: brLegRef, pos: [-0.32, 0.7, -0.17] as [number, number, number], kneeBend: 0.28 },
       ].map((leg, idx) => (
         <group key={idx} ref={leg.ref} position={leg.pos}>
-          {/* Upper leg */}
           <mesh position={[0, -0.16, 0]} castShadow>
-            <capsuleGeometry args={[0.062, 0.24, 6, 10]} />
-            <meshStandardMaterial color={furColor} roughness={0.74} />
+            <capsuleGeometry args={[0.064, 0.24, 6, 10]} />
+            <meshStandardMaterial color={furColor} roughness={0.72} />
           </mesh>
-          {/* Lower shin + sculpted dark hoof */}
           <group position={[0, -0.32, 0]} rotation={[0, 0, leg.kneeBend]}>
             <mesh position={[0, -0.14, 0]}>
-              <cylinderGeometry args={[0.044, 0.036, 0.28, 10]} />
-              <meshStandardMaterial color={furLight} roughness={0.75} />
+              <cylinderGeometry args={[0.045, 0.036, 0.28, 10]} />
+              <meshStandardMaterial color={furLight} roughness={0.74} />
             </mesh>
             <mesh position={[0.015, -0.3, 0]}>
-              <cylinderGeometry args={[0.04, 0.054, 0.09, 10]} />
-              <meshStandardMaterial color="#1A1514" roughness={0.32} metalness={0.2} />
+              <cylinderGeometry args={[0.042, 0.056, 0.095, 10]} />
+              <meshStandardMaterial color="#1E1816" roughness={0.3} metalness={0.2} />
             </mesh>
           </group>
         </group>
@@ -1616,33 +1581,76 @@ function AnimatedReindeer3D({ position }: { position: [number, number, number] }
 }
 
 /**
- * Full 3D Ornate Red & Gold Sleigh with golden filigree rim, tufted cushion,
- * towering ribbon-wrapped gift pile, AnimatedSanta3D & AnimatedReindeer3D!
+ * Full 3D Ornate Red & Gold Sleigh matching the reference image:
+ * swooping evergreen pine garlands with red bows & baubles along both sides,
+ * curled gold scroll runners & armrests, brown toy sack overflowing with
+ * a 3D teddy bear, mini snowman & wrapped gifts, carrying AnimatedSanta3D & pulled by AnimatedReindeer3D!
  */
 function OrnateSantaSleigh3D() {
   const runnerGeo = useMemo(() => {
     const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-1.35, 0.22, 0),
+      new THREE.Vector3(-1.38, 0.24, 0),
       new THREE.Vector3(-1.05, 0.04, 0),
       new THREE.Vector3(0.0, 0.02, 0),
-      new THREE.Vector3(1.15, 0.06, 0),
-      new THREE.Vector3(1.54, 0.36, 0),
-      new THREE.Vector3(1.32, 0.54, 0),
+      new THREE.Vector3(1.18, 0.06, 0),
+      new THREE.Vector3(1.58, 0.38, 0),
+      new THREE.Vector3(1.34, 0.56, 0),
     ]);
-    return new THREE.TubeGeometry(curve, 36, 0.05, 10, false);
+    return new THREE.TubeGeometry(curve, 36, 0.052, 10, false);
   }, []);
 
   const goldTrimGeo = useMemo(() => {
     const curve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(1.06, 0.44, 0),
-      new THREE.Vector3(1.16, 0.72, 0),
-      new THREE.Vector3(0.85, 0.8, 0),
+      new THREE.Vector3(1.16, 0.74, 0),
+      new THREE.Vector3(0.85, 0.82, 0),
       new THREE.Vector3(0.2, 0.66, 0),
       new THREE.Vector3(-0.35, 0.98, 0),
       new THREE.Vector3(-0.98, 1.28, 0),
-      new THREE.Vector3(-1.24, 1.16, 0),
+      new THREE.Vector3(-1.26, 1.16, 0),
     ]);
-    return new THREE.TubeGeometry(curve, 32, 0.038, 10, false);
+    return new THREE.TubeGeometry(curve, 32, 0.04, 10, false);
+  }, []);
+
+  const sideGarlandGeo = useMemo(() => {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-1.22, 1.12, 0),
+      new THREE.Vector3(-0.78, 0.62, 0),
+      new THREE.Vector3(-0.32, 0.86, 0),
+      new THREE.Vector3(0.22, 0.36, 0),
+      new THREE.Vector3(0.76, 0.62, 0),
+    ]);
+    return new THREE.TubeGeometry(curve, 28, 0.088, 10, false);
+  }, []);
+
+  const reinCurveGeo = useMemo(() => {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.2, 0.92, 0),
+      new THREE.Vector3(0.95, 0.78, 0),
+      new THREE.Vector3(1.88, 1.04, 0),
+    ]);
+    return new THREE.TubeGeometry(curve, 20, 0.015, 6, false);
+  }, []);
+
+  const goldTraceGeo = useMemo(() => {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.12, 0.74, 0),
+      new THREE.Vector3(0.92, 0.56, 0),
+      new THREE.Vector3(1.75, 0.92, 0),
+    ]);
+    return new THREE.TubeGeometry(curve, 20, 0.014, 6, false);
+  }, []);
+
+  const toySackGeo = useMemo(() => {
+    const pts = [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.42, 0.04),
+      new THREE.Vector2(0.54, 0.28),
+      new THREE.Vector2(0.5, 0.56),
+      new THREE.Vector2(0.38, 0.76),
+      new THREE.Vector2(0.46, 0.86),
+    ];
+    return new THREE.LatheGeometry(pts, 20);
   }, []);
 
   const sleighSideGeo = useMemo(() => {
@@ -1664,28 +1672,17 @@ function OrnateSantaSleigh3D() {
     });
   }, []);
 
-  const sleighGifts = useMemo(
-    () => [
-      { pos: [0, 0.31, 0] as [number, number, number], size: [0.88, 0.62, 0.92] as [number, number, number], rot: 0, box: '#1DC4A8', ribbon: '#C92A42' },
-      { pos: [-0.18, 0.82, 0.18] as [number, number, number], size: [0.48, 0.42, 0.48] as [number, number, number], rot: 0.18, box: '#D41B30', ribbon: '#F5C76B' },
-      { pos: [0.2, 0.8, -0.18] as [number, number, number], size: [0.44, 0.38, 0.44] as [number, number, number], rot: -0.22, box: '#F2ECE0', ribbon: '#C92A42' },
-      { pos: [-0.12, 1.18, -0.05] as [number, number, number], size: [0.38, 0.34, 0.38] as [number, number, number], rot: 0.32, box: '#E8B44C', ribbon: '#B81424' },
-      { pos: [0.16, 1.14, 0.16] as [number, number, number], size: [0.34, 0.3, 0.34] as [number, number, number], rot: -0.15, box: '#B81424', ribbon: '#FFE08A' },
-    ],
-    []
-  );
-
   return (
-    <group scale={0.92}>
+    <group scale={0.94}>
       {/* Sleigh Body */}
       <group position={[-0.78, 0, 0]}>
-        {/* Left & Right Curved Gold Runners + Support Struts */}
+        {/* Left & Right Curved Gold Runners + Scroll Struts */}
         {[-0.58, 0.58].map((rz, idx) => (
           <group key={idx} position={[0, 0, rz]}>
             <mesh geometry={runnerGeo}>
               <meshStandardMaterial color="#F5C76B" metalness={0.92} roughness={0.16} />
             </mesh>
-            {[-0.75, 0.05, 0.75].map((sx, sIdx) => (
+            {[-0.78, 0.02, 0.76].map((sx, sIdx) => (
               <mesh key={sIdx} position={[sx, 0.18, 0]}>
                 <cylinderGeometry args={[0.028, 0.028, 0.28, 8]} />
                 <meshStandardMaterial color="#E5AE44" metalness={0.9} roughness={0.2} />
@@ -1694,71 +1691,138 @@ function OrnateSantaSleigh3D() {
           </group>
         ))}
 
-        {/* Sleigh Floor, Crimson Side Panels & Golden Top Rail Trim */}
+        {/* Sleigh Floor, Crimson Side Panels, Gold Trim & Swooping Pine Garlands! */}
         <RoundedBox args={[2.15, 0.14, 1.16]} radius={0.04} smoothness={2} position={[-0.05, 0.34, 0]}>
           <meshStandardMaterial color="#7D1020" roughness={0.52} />
         </RoundedBox>
-        {[-0.6, 0.51].map((sz, idx) => (
-          <group key={idx}>
-            <mesh geometry={sleighSideGeo} position={[0, 0, sz]}>
-              <meshStandardMaterial color="#C8182C" roughness={0.38} metalness={0.22} />
-            </mesh>
-            <mesh geometry={goldTrimGeo} position={[0, 0, sz + 0.045]}>
-              <meshStandardMaterial color="#F5C76B" metalness={0.92} roughness={0.18} />
-            </mesh>
-          </group>
-        ))}
-
-        {/* Plush white fur backrest trim */}
-        <mesh position={[-1.08, 1.24, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <capsuleGeometry args={[0.105, 1.06, 8, 14]} />
-          <meshStandardMaterial color="#F8FBFF" roughness={0.88} />
-        </mesh>
-
-        {/* Towering Pile of Ribbon-Wrapped Colorful Gifts */}
-        <group position={[-0.42, 0.42, 0]}>
-          {sleighGifts.map((g, idx) => (
-            <group key={idx} position={g.pos} rotation={[0, g.rot, 0]}>
-              <RoundedBox args={g.size} radius={0.04} smoothness={2}>
-                <meshStandardMaterial color={g.box} roughness={0.38} metalness={0.2} />
-              </RoundedBox>
-              <mesh>
-                <boxGeometry args={[g.size[0] + 0.02, g.size[1] + 0.02, 0.075]} />
-                <meshStandardMaterial color={g.ribbon} metalness={0.65} roughness={0.25} />
+        {[-0.6, 0.51].map((sz, idx) => {
+          const outwardZ = idx === 0 ? sz - 0.06 : sz + 0.14;
+          return (
+            <group key={idx}>
+              <mesh geometry={sleighSideGeo} position={[0, 0, sz]}>
+                <meshStandardMaterial color="#C8182C" roughness={0.38} metalness={0.2} />
               </mesh>
-              <mesh>
-                <boxGeometry args={[0.075, g.size[1] + 0.02, g.size[2] + 0.02]} />
-                <meshStandardMaterial color={g.ribbon} metalness={0.65} roughness={0.25} />
+              <mesh geometry={goldTrimGeo} position={[0, 0, sz + 0.045]}>
+                <meshStandardMaterial color="#F5C76B" metalness={0.92} roughness={0.18} />
               </mesh>
-              <mesh position={[0, g.size[1] / 2 + 0.045, 0]}>
-                <torusGeometry args={[0.06, 0.018, 8, 14]} />
-                <meshStandardMaterial color={g.ribbon} metalness={0.75} roughness={0.22} />
+              {/* Swooping Evergreen Pine Garland along sleigh side */}
+              <mesh geometry={sideGarlandGeo} position={[0, 0, outwardZ]}>
+                <meshStandardMaterial color="#15592D" roughness={0.82} />
+              </mesh>
+              {/* Crimson Bow + Glossy Red, Gold & Emerald Baubles on the Garland */}
+              <mesh position={[-0.32, 0.86, outwardZ + (idx === 0 ? -0.06 : 0.06)]}>
+                <sphereGeometry args={[0.095, 10, 10]} />
+                <meshStandardMaterial color="#D41B30" roughness={0.42} />
+              </mesh>
+              <mesh position={[-1.16, 0.88, outwardZ]}>
+                <sphereGeometry args={[0.085, 12, 12]} />
+                <meshStandardMaterial color="#C8182C" metalness={0.68} roughness={0.18} />
+              </mesh>
+              <mesh position={[0.16, 0.38, outwardZ]}>
+                <sphereGeometry args={[0.078, 12, 12]} />
+                <meshStandardMaterial color="#F5C76B" metalness={0.9} roughness={0.18} />
+              </mesh>
+              <mesh position={[0.66, 0.52, outwardZ]}>
+                <sphereGeometry args={[0.09, 12, 12]} />
+                <meshStandardMaterial color="#18A858" metalness={0.68} roughness={0.18} />
               </mesh>
             </group>
-          ))}
+          );
+        })}
+
+        {/* Big Brown Toy Sack overflowing with Teddy Bear, Mini Snowman & Gifts (matching photo!) */}
+        <group position={[-0.62, 0.4, 0]}>
+          <mesh geometry={toySackGeo} castShadow>
+            <meshStandardMaterial color="#6D4532" roughness={0.85} />
+          </mesh>
+          {/* Red & Emerald Wrapped Gifts bursting out of the top of the sack */}
+          <group position={[-0.14, 0.96, 0.08]} rotation={[0, 0.25, 0.08]}>
+            <RoundedBox args={[0.38, 0.34, 0.36]} radius={0.03} smoothness={2}>
+              <meshStandardMaterial color="#D41B30" roughness={0.38} />
+            </RoundedBox>
+            <mesh>
+              <boxGeometry args={[0.4, 0.36, 0.065]} />
+              <meshStandardMaterial color="#F5C76B" metalness={0.85} roughness={0.2} />
+            </mesh>
+          </group>
+          <group position={[0.18, 0.92, -0.06]} rotation={[0, -0.2, -0.06]}>
+            <RoundedBox args={[0.36, 0.32, 0.36]} radius={0.03} smoothness={2}>
+              <meshStandardMaterial color="#188C4B" roughness={0.4} />
+            </RoundedBox>
+            <mesh>
+              <boxGeometry args={[0.38, 0.34, 0.065]} />
+              <meshStandardMaterial color="#D41B30" roughness={0.35} />
+            </mesh>
+          </group>
+
+          {/* Cute 3D Brown Teddy Bear peeking out of the sleigh! */}
+          <group position={[0.04, 0.52, 0.38]} rotation={[0, 0.45, 0]}>
+            <mesh position={[0, 0, 0]}>
+              <sphereGeometry args={[0.16, 12, 12]} />
+              <meshStandardMaterial color="#9E6238" roughness={0.82} />
+            </mesh>
+            <mesh position={[0, 0.21, 0.02]}>
+              <sphereGeometry args={[0.13, 12, 12]} />
+              <meshStandardMaterial color="#9E6238" roughness={0.82} />
+            </mesh>
+            {[-0.1, 0.1].map((ex, eIdx) => (
+              <mesh key={eIdx} position={[ex, 0.31, 0.02]}>
+                <sphereGeometry args={[0.048, 8, 8]} />
+                <meshStandardMaterial color="#9E6238" roughness={0.82} />
+              </mesh>
+            ))}
+            <mesh position={[0, 0.19, 0.13]}>
+              <sphereGeometry args={[0.048, 8, 8]} />
+              <meshStandardMaterial color="#E6C29F" roughness={0.8} />
+            </mesh>
+            <mesh position={[0, 0.09, 0.08]}>
+              <torusGeometry args={[0.075, 0.024, 8, 12]} />
+              <meshStandardMaterial color="#C8182C" roughness={0.5} />
+            </mesh>
+          </group>
+
+          {/* Cute 3D Mini Snowman Plush peeking beside the Teddy Bear! */}
+          <group position={[0.3, 0.48, 0.34]} rotation={[0, 0.3, 0]}>
+            <mesh position={[0, 0, 0]}>
+              <sphereGeometry args={[0.125, 12, 12]} />
+              <meshStandardMaterial color="#F7FAFF" roughness={0.85} />
+            </mesh>
+            <mesh position={[0, 0.17, 0]}>
+              <sphereGeometry args={[0.095, 12, 12]} />
+              <meshStandardMaterial color="#FFFFFF" roughness={0.85} />
+            </mesh>
+            <mesh position={[0, 0.09, 0]} rotation={[Math.PI / 2, 0, 0]}>
+              <torusGeometry args={[0.085, 0.026, 8, 12]} />
+              <meshStandardMaterial color="#C8182C" roughness={0.5} />
+            </mesh>
+            <mesh position={[0, 0.17, 0.1]} rotation={[Math.PI / 2, 0, 0]}>
+              <coneGeometry args={[0.02, 0.07, 8]} />
+              <meshStandardMaterial color="#FF7A2F" />
+            </mesh>
+          </group>
         </group>
 
-        {/* Animated Waving Santa Claus */}
-        <AnimatedSanta3D position={[0.48, 0.38, 0]} />
+        {/* Seated Animated Waving Santa Claus */}
+        <AnimatedSanta3D position={[0.34, 0.34, 0]} />
 
-        {/* Warm Brass Front Lantern + Dedicated Key Lights illuminating Santa & Reindeer */}
-        <mesh position={[1.18, 0.74, 0]}>
-          <sphereGeometry args={[0.095, 12, 12]} />
-          <meshBasicMaterial color="#FFF0B8" toneMapped={false} />
-        </mesh>
-        <pointLight position={[1.1, 1.6, 1.8]} color="#FFE6B3" intensity={4.2} distance={9} decay={2} />
+        {/* Dedicated Warm Key Light illuminating Santa, Toys & Reindeer */}
+        <pointLight position={[1.2, 1.8, 2.0]} color="#FFE8BA" intensity={4.4} distance={9.5} decay={2} />
       </group>
 
-      {/* Gleaming Golden Reins connecting Sleigh to Reindeer */}
+      {/* Curved Dark Reins & Gleaming Golden Trace Chains connecting Sleigh to Reindeer */}
       {[-0.22, 0.22].map((rz, idx) => (
-        <mesh key={idx} position={[0.92, 0.98, rz]} rotation={[0, 0, 0.12]}>
-          <boxGeometry args={[1.65, 0.028, 0.028]} />
-          <meshStandardMaterial color="#F5C76B" metalness={0.92} roughness={0.18} />
-        </mesh>
+        <group key={idx}>
+          <mesh geometry={reinCurveGeo} position={[0, 0, rz]}>
+            <meshStandardMaterial color="#2D1D16" roughness={0.5} />
+          </mesh>
+          <mesh geometry={goldTraceGeo} position={[0, 0, rz * 1.45]}>
+            <meshStandardMaterial color="#F5C76B" metalness={0.92} roughness={0.18} />
+          </mesh>
+        </group>
       ))}
 
-      {/* High-Detail Animated Prancing Reindeer */}
-      <AnimatedReindeer3D position={[1.78, 0.08, 0]} />
+      {/* High-Detail Animated Reindeer with Evergreen Holly Wreath Collar */}
+      <AnimatedReindeer3D position={[1.82, 0.08, 0]} />
     </group>
   );
 }
